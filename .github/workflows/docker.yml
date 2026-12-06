@@ -27,7 +27,7 @@ jobs:
         id: meta_dockerhub
         uses: docker/metadata-action@v6
         with:
-          images: ${{ env.DOCKER_HUB_REGISTRY }}/juestnow/xray-ui
+          images: ${{ env.DOCKER_HUB_REGISTRY }}/urbanescavenger/xray-ui
           flavor: latest=false
           tags: |
             type=ref,event=tag

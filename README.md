@@ -1,18 +1,13 @@
-> **项目状态：已停止维护，将转为只读仓库。**
->
-> 本项目不再有新功能、兼容性修复与安全更新；已有部署可继续使用。仓库转为只读后 issue 也会关闭。
->
-> 后续主力项目是 **[CoreFusion](https://github.com/qist/corefusion)**（Panel + Agent 多节点面板，界面与文档均提供 16 种语言）。目前处于公开测试阶段：欢迎在测试环境试用并反馈问题，也欢迎写教程、录视频；**测试期间只接收 issue，不接收 PR**。
->
-> 迁移说明、试用步骤、反馈方式与已知限制：[CoreFusion 试用与建议](CoreFusion试用与建议.md)（[English](CoreFusion-Trial.en.md) · [Русский](CoreFusion-Trial.ru.md) · [فارسی](CoreFusion-Trial.fa.md)）
+# xray-ui（独立维护分支）
 
-> **Project status: no longer maintained; will become a read-only repository.**
->
-> No new features, compatibility fixes or security updates will be provided. Existing deployments keep working. Issues will be closed once the repository is archived.
->
-> The main project going forward is **[CoreFusion](https://github.com/qist/corefusion)** (Panel + Agent multi-node panel; UI and docs available in 16 languages). It is in public beta: you are welcome to try it in a test environment and report problems, and to write tutorials or record videos. **During testing we accept issues only, not pull requests.**
->
-> Migration notes, trial steps, feedback and known limitations: [CoreFusion Trial Guide](CoreFusion-Trial.en.md)
+本仓库是 [qist/xray-ui](https://github.com/qist/xray-ui) 的独立维护分支。
+上游已于 2026-11 归档停止维护，本仓库沿用 `xray-ui` 名称继续维护。
+
+- 上游基线：commit `8b2855e`（版本 26.10.31）
+- 许可证：GPL-3.0（见 [LICENSE](LICENSE)）。原项目版权归 vaxilu、qist 及各位贡献者所有。
+
+> 二进制名、`/etc/xray-ui` 数据目录、systemd 服务名与配置格式均与上游保持一致，
+> 已有部署可直接继续使用。
 
 本项目基于上游 X-UI 项目进行功能改动。在此感谢 [vaxilu](https://github.com/vaxilu/x-ui) 及各位为此项目做出贡献的开发者
 
@@ -205,8 +200,8 @@ xray-ui  选择10
   <summary>点击查看 docker运行</summary>
 
 ```bash
-# juestnow/xray-ui:latest 最新版本 指定版本号docker pull juestnow/xray-ui:latest  docker pull ghcr.io/qist/xray-ui:latest
- docker run -d --net=host -v/etc/xray-ui:/etc/xray-ui  -v/root/cert:/root/cert --restart=unless-stopped --name xray-ui juestnow/xray-ui:latest
+# urbanescavenger/xray-ui:latest 最新版本 指定版本号docker pull urbanescavenger/xray-ui:latest  docker pull ghcr.io/urbanescavenger/xray-ui:latest
+ docker run -d --net=host -v/etc/xray-ui:/etc/xray-ui  -v/root/cert:/root/cert --restart=unless-stopped --name xray-ui urbanescavenger/xray-ui:latest
 # 查看默认账号密码
 docker exec -ti  启动的容器名 /app/xray-ui setting -show
 docker exec -ti xray-ui  /app/xray-ui setting -show
@@ -271,7 +266,7 @@ ssh 转发 客户机操作 ssh  -f -N -L 127.0.0.1:22222(ssh代理端口未使�
 
 ```bash
 # 下载 
-wget  --no-check-certificate -O /usr/local/xray-ui-linux-amd64.tar.gz https://github.com/qist/xray-ui/releases/latest/download/xray-ui-linux-amd64.tar.gz
+wget  --no-check-certificate -O /usr/local/xray-ui-linux-amd64.tar.gz https://github.com/urbanescavenger/xray-ui/releases/latest/download/xray-ui-linux-amd64.tar.gz
 
 # 解压
     cd /usr/local/
@@ -280,7 +275,7 @@ wget  --no-check-certificate -O /usr/local/xray-ui-linux-amd64.tar.gz https://gi
     cd xray-ui
     chmod +x xray-ui bin/xray-linux-amd64
     cp -f xray-ui.service /etc/systemd/system/
-    wget --no-check-certificate -O /usr/bin/xray-ui https://raw.githubusercontent.com/qist/xray-ui/main/xray-ui.sh
+    wget --no-check-certificate -O /usr/bin/xray-ui https://raw.githubusercontent.com/urbanescavenger/xray-ui/main/xray-ui.sh
     chmod +x /usr/bin/xray-ui
     systemctl daemon-reload
     systemctl enable xray-ui
@@ -295,7 +290,7 @@ wget  --no-check-certificate -O /usr/local/xray-ui-linux-amd64.tar.gz https://gi
 ### VPS直接运行一键脚本
 
 ```bash
-bash <(curl -Ls  https://raw.githubusercontent.com/qist/xray-ui/main/install.sh)
+bash <(curl -Ls  https://raw.githubusercontent.com/urbanescavenger/xray-ui/main/install.sh)
 ```
 #### 编译
 
@@ -305,7 +300,7 @@ bash <(curl -Ls  https://raw.githubusercontent.com/qist/xray-ui/main/install.sh)
 本项目已改为纯 Go 依赖（无 CGO），无需安装 C 编译器，支持直接交叉编译。
 
 ```bash
-git clone https://github.com/qist/xray-ui.git
+git clone https://github.com/urbanescavenger/xray-ui.git
 
 cd xray-ui
 
@@ -570,4 +565,4 @@ Tg机器人ChatId
 
 ### Star
 
-[![Star History Chart](https://star-history.dera.page/svg?repos=qist/xray-ui&type=Date)](https://star-history.dera.page/#qist/xray-ui&Date)
+[![Star History Chart](https://star-history.dera.page/svg?repos=urbanescavenger/xray-ui&type=Date)](https://star-history.dera.page/#urbanescavenger/xray-ui&Date)
