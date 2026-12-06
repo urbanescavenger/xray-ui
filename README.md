@@ -200,9 +200,18 @@ xray-ui  选择10
   <summary>点击查看 docker运行</summary>
 
 ```bash
-# 镜像由本仓库 GitHub Actions 构建，支持 latest 与版本号 tag
+# 镜像由本仓库 GitHub Actions 构建（多架构：amd64/arm64/armv7/armv6/386）
+# Docker Hub（公开）
+docker pull urbanescavenger/xray-ui:latest
+# GitHub Container Registry（package 默认私有，需先 docker login ghcr.io）
 docker pull ghcr.io/urbanescavenger/xray-ui:latest
- docker run -d --net=host -v/etc/xray-ui:/etc/xray-ui  -v/root/cert:/root/cert --restart=unless-stopped --name xray-ui ghcr.io/urbanescavenger/xray-ui:latest
+
+docker run -d --net=host \
+  -v /etc/xray-ui:/etc/xray-ui \
+  -v /root/cert:/root/cert \
+  --restart=unless-stopped --name xray-ui \
+  urbanescavenger/xray-ui:latest
+# tag 说明：latest = 手动触发/正式 tag；main = main 分支最新构建
 # 查看默认账号密码
 docker exec -ti  启动的容器名 /app/xray-ui setting -show
 docker exec -ti xray-ui  /app/xray-ui setting -show
