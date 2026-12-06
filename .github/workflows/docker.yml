@@ -15,6 +15,11 @@ jobs:
     permissions:
       contents: read
       packages: write
+    env:
+      # secrets 不能直接用于 if 表达式，先映射到 env 再判断。
+      # DOCKER_PASSWORD 为占位值（REPLACE_ME）时跳过 Docker Hub 推送。
+      DOCKER_HUB_USER: ${{ secrets.DOCKER_USERNAME }}
+      DOCKER_HUB_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
 
     steps:
       - name: Checkout repository
@@ -33,7 +38,7 @@ jobs:
 
       - name: Docker metadata for Docker Hub
         id: meta_dockerhub
-        if: ${{ secrets.DOCKER_PASSWORD != '' && secrets.DOCKER_PASSWORD != 'REPLACE_ME' }}
+        if: ${{ env.DOCKER_HUB_PASSWORD != '' && env.DOCKER_HUB_PASSWORD != 'REPLACE_ME' }}
         uses: docker/metadata-action@v6
         with:
           images: docker.io/urbanescavenger/xray-ui
@@ -50,11 +55,11 @@ jobs:
         uses: docker/setup-buildx-action@v4
 
       - name: Login to Docker Hub
-        if: ${{ secrets.DOCKER_PASSWORD != '' && secrets.DOCKER_PASSWORD != 'REPLACE_ME' }}
+        if: ${{ env.DOCKER_HUB_PASSWORD != '' && env.DOCKER_HUB_PASSWORD != 'REPLACE_ME' }}
         uses: docker/login-action@v4.8.0
         with:
-          username: ${{ secrets.DOCKER_USERNAME }}
-          password: ${{ secrets.DOCKER_PASSWORD }}
+          username: ${{ env.DOCKER_HUB_USER }}
+          password: ${{ env.DOCKER_HUB_PASSWORD }}
 
       - name: Login to GitHub Container Registry
         uses: docker/login-action@v4.8.0
