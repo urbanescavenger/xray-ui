@@ -5,9 +5,8 @@ on:
     tags:
       - "*"
   workflow_dispatch:
-  
+
 env:
-  DOCKER_HUB_REGISTRY: docker.io
   GHCR_REGISTRY: ghcr.io
 
 jobs:
@@ -16,23 +15,10 @@ jobs:
     permissions:
       contents: read
       packages: write
-      
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
-        with:
-          submodules: true
-
-      - name: Docker metadata
-        id: meta_dockerhub
-        uses: docker/metadata-action@v6
-        with:
-          images: ${{ env.DOCKER_HUB_REGISTRY }}/urbanescavenger/xray-ui
-          flavor: latest=false
-          tags: |
-            type=ref,event=tag
-            type=ref,event=branch
-            type=raw,value=latest,enable=${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}
 
       - name: Docker metadata for GHCR
         id: meta_ghcr
@@ -43,20 +29,13 @@ jobs:
           tags: |
             type=ref,event=tag
             type=ref,event=branch
-            type=raw,value=latest,enable=${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}
+            type=raw,value=latest,enable=${{ github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') }}
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v4
-      
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
-
-      - name: Login to dokcer Container Registry
-        uses: docker/login-action@v4.8.0
-        with:
-          registry: ${{ env.DOCKER_HUB_REGISTRY }}
-          username: ${{ secrets.DOCKER_HUB_USER }}
-          password: ${{ secrets.DOCKER_HUB_TOKEN }}
 
       - name: Login to GitHub Container Registry
         uses: docker/login-action@v4.8.0
@@ -75,10 +54,8 @@ jobs:
           provenance: false
           sbom: false
           tags: |
-            ${{ steps.meta_dockerhub.outputs.tags }}
             ${{ steps.meta_ghcr.outputs.tags }}
           labels: |
-            ${{ steps.meta_dockerhub.outputs.labels }}
             ${{ steps.meta_ghcr.outputs.labels }}
           build-args: |
             VERSION=${{ github.ref_name }}
