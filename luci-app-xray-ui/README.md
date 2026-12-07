@@ -88,6 +88,17 @@ LuCI 保存后会重启服务，并把 UCI 值同步进面板数据库（`/etc/x
 **如果在面板里改了端口/监听/账号等核心参数，下次在 LuCI 点“保存并应用”会以 LuCI 为准。**
 入站、用户、流量限制等业务数据不受影响。
 
+### 在线更新
+
+设置页底部有“在线更新”区块：
+
+- 显示当前面板版本和 GitHub 最新 Release 版本；
+- “检查更新”会请求 GitHub API；
+- 有更新时按钮变为“在线更新”，确认后下载
+  `xray-ui-linux-<arch>.tar.gz`，替换面板主程序、Xray 内核和 geo 数据，并自动重启服务；
+- 更新期间面板和 Xray 会短暂中断；更新脚本是 `/usr/lib/xray-ui/app-update.sh`，
+  日志在 `/tmp/xray-ui-update.log`，状态在 `/tmp/xray-ui-update.status`。
+
 ### 监听地址与 HTTPS
 
 xray-ui 有一项安全行为：**没有配置 TLS 证书时，监听非内网地址会被程序强制回落到 127.0.0.1**。

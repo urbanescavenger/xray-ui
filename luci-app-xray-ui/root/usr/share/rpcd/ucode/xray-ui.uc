@@ -8,6 +8,9 @@ const uci = require('uci');
 
 const PROG = '/usr/lib/xray-ui/xray-ui';
 const INIT = '/etc/init.d/xray-ui';
+const UPDATER = '/usr/lib/xray-ui/app-update.sh';
+const UPDATE_STATUS = '/tmp/xray-ui-update.status';
+const UPDATE_LOCK = '/tmp/xray-ui-update.lock';
 
 function shquote(value) {
 	return "'" + replace('' + value, "'", "'\\''") + "'";
@@ -38,6 +41,77 @@ function read_file(path) {
 	}
 
 	return trim(data);
+}
+
+function parse_kv(text) {
+	let out = {};
+	let lines = split(replace('' + (text || ''), /\r/g, ''), '\n');
+
+	for (let i = 0; i < length(lines); i++) {
+		let line = lines[i];
+		if (line == '')
+			continue;
+		let pos = index(line, '=');
+		if (pos <= 0)
+			continue;
+		out[substr(line, 0, pos)] = substr(line, pos + 1);
+	}
+
+	return out;
+}
+
+function updater_running() {
+	let pid = int(trim(read_file(UPDATE_LOCK)));
+
+	if (pid <= 0)
+		return false;
+
+	return system('kill -0 ' + pid + ' >/dev/null 2>&1') == 0;
+}
+
+function update_status_data() {
+	let kv = parse_kv(read_file(UPDATE_STATUS));
+	let current = trim(command_output(shquote(PROG) + ' -v 2>/dev/null'));
+	let updating = updater_running();
+
+	return {
+		ok: true,
+		current_version: current,
+		latest: kv.latest || '',
+		state: updating ? 'updating' : (kv.state || 'idle'),
+		updating: updating,
+		message: kv.message || ''
+	};
+}
+
+function update_check_data() {
+	let kv = parse_kv(command_output(shquote(UPDATER) + ' check 2>/dev/null'));
+
+	if (kv.error)
+		return { ok: false, error: kv.error };
+
+	return {
+		ok: true,
+		current: kv.current || '',
+		latest: kv.latest || '',
+		available: (kv.available == '1')
+	};
+}
+
+function update_start_data() {
+	if (updater_running())
+		return { started: false, error: 'update already running' };
+
+	try { fs.unlink(UPDATE_LOCK); } catch (e) {}
+
+	let rc = system('/sbin/start-stop-daemon -S -b -x ' + shquote(UPDATER) +
+		' -- update >/tmp/xray-ui-update.log 2>&1');
+
+	if (rc != 0)
+		rc = system('(nohup ' + shquote(UPDATER) +
+			' update >/tmp/xray-ui-update.log 2>&1 &)');
+
+	return { started: (rc == 0) };
 }
 
 function uci_value(section, option, fallback) {
@@ -111,6 +185,24 @@ return {
 		restart: {
 			call: function() {
 				return service_action('restart');
+			}
+		},
+
+		update_status: {
+			call: function() {
+				return update_status_data();
+			}
+		},
+
+		update_check: {
+			call: function() {
+				return update_check_data();
+			}
+		},
+
+		update_start: {
+			call: function() {
+				return update_start_data();
 			}
 		}
 	}

@@ -1,8 +1,208 @@
 'use strict';
 'require view';
 'require form';
+'require poll';
+'require rpc';
 'require uci';
 'require ui';
+
+const callUpdateStatus = rpc.declare({
+	object: 'xray-ui',
+	method: 'update_status',
+	expect: {}
+});
+
+const callUpdateCheck = rpc.declare({
+	object: 'xray-ui',
+	method: 'update_check',
+	expect: {}
+});
+
+const callUpdateStart = rpc.declare({
+	object: 'xray-ui',
+	method: 'update_start',
+	expect: {}
+});
+
+function updateSection(initial) {
+	let state = {
+		current: (initial && initial.current_version) || '',
+		latest: (initial && initial.latest) || '',
+		stage: (initial && initial.updating) ? 'updating'
+			: ((initial && initial.state) || 'idle'),
+		message: (initial && initial.message) || '',
+		notified: false
+	};
+
+	const currentText = E('span', { style: 'font-variant-numeric:tabular-nums' }, state.current || '—');
+	const latestText = E('span', { style: 'font-variant-numeric:tabular-nums' }, state.latest || '—');
+	const hintText = E('span', { 'class': 'cbi-value-description' });
+	const actionButton = E('button', {
+		type: 'button',
+		'class': 'btn cbi-button cbi-button-apply'
+	}, _('Check for updates'));
+
+	function render() {
+		let label = _('Check for updates');
+		let disabled = false;
+		let hint = state.message || '';
+
+		switch (state.stage) {
+		case 'checking':
+			label = _('Checking…');
+			disabled = true;
+			break;
+		case 'available':
+			label = _('Online update');
+			hint = _('The panel and Xray will restart briefly during the update.');
+			break;
+		case 'updating':
+			label = _('Updating…');
+			disabled = true;
+			hint = state.message || _('Downloading and replacing the panel…');
+			break;
+		case 'done':
+			label = _('Check for updates');
+			hint = state.message || _('Update finished.');
+			break;
+		case 'error':
+			label = _('Check for updates');
+			hint = state.message || _('Update failed');
+			break;
+		case 'latest':
+			label = _('Check for updates');
+			hint = state.message || _('Already up to date.');
+			break;
+		default:
+			label = _('Check for updates');
+			hint = state.message || '';
+		}
+
+		currentText.textContent = state.current || '—';
+		latestText.textContent = state.latest || '—';
+		actionButton.textContent = label;
+		actionButton.disabled = disabled;
+		actionButton.className = 'btn cbi-button ' +
+			((state.stage == 'available') ? 'cbi-button-apply' : '');
+		hintText.textContent = hint;
+		hintText.hidden = (hint == '');
+	}
+
+	function refresh() {
+		return L.resolveDefault(callUpdateStatus(), null).then(function(status) {
+			if (!status)
+				return;
+
+			if (status.current_version)
+				state.current = status.current_version;
+			if (status.latest)
+				state.latest = status.latest;
+
+			if (status.updating) {
+				state.stage = 'updating';
+				state.message = status.message || state.message;
+			}
+			else if (state.stage == 'updating') {
+				if (status.state == 'done') {
+					state.stage = 'done';
+					state.message = status.message || _('Update finished.');
+					if (!state.notified) {
+						state.notified = true;
+						ui.addNotification(null, E('p', {}, _('Update finished. Reopen the panel to use the new version.')));
+					}
+				}
+				else {
+					state.stage = 'error';
+					state.message = status.message || _('Update failed');
+				}
+			}
+
+			render();
+		}).catch(function() {});
+	}
+
+	function runCheck() {
+		if (state.stage == 'checking' || state.stage == 'updating')
+			return Promise.resolve();
+
+		state.stage = 'checking';
+		state.message = '';
+		render();
+
+		return callUpdateCheck().then(function(result) {
+			if (!result || result.ok !== true)
+				throw new Error((result && result.error) || _('Check failed'));
+
+			if (result.current)
+				state.current = result.current;
+			if (result.latest)
+				state.latest = result.latest;
+
+			if (result.available) {
+				state.stage = 'available';
+				state.message = _('A new version is available.');
+			}
+			else {
+				state.stage = 'latest';
+				state.message = _('Already up to date.');
+			}
+		}).catch(function(e) {
+			state.stage = 'error';
+			state.message = (e && e.message) || _('Check failed');
+		}).then(render);
+	}
+
+	function startUpdate() {
+		if (state.stage != 'available')
+			return Promise.resolve();
+
+		if (!confirm(_('Download and install the latest release? The panel and Xray will restart briefly.')))
+			return Promise.resolve();
+
+		state.stage = 'updating';
+		state.message = _('Starting update…');
+		render();
+
+		return callUpdateStart().then(function(result) {
+			if (!result || result.started !== true)
+				throw new Error((result && result.error) || _('Update could not be started'));
+
+			ui.addNotification(null, E('p', {}, _('Update started.')));
+			return refresh();
+		}).catch(function(e) {
+			state.stage = 'error';
+			state.message = (e && e.message) || _('Update failed');
+			render();
+		});
+	}
+
+	actionButton.addEventListener('click', function() {
+		if (state.stage == 'available')
+			return startUpdate();
+		return runCheck();
+	});
+
+	poll.add(refresh, 3);
+	render();
+
+	return E('div', { 'class': 'cbi-section' }, [
+		E('h3', {}, _('Online update')),
+		E('div', { 'class': 'cbi-value' }, [
+			E('label', { 'class': 'cbi-value-title' }, _('Current version')),
+			E('div', { 'class': 'cbi-value-field' }, [ currentText ])
+		]),
+		E('div', { 'class': 'cbi-value' }, [
+			E('label', { 'class': 'cbi-value-title' }, _('Latest version')),
+			E('div', { 'class': 'cbi-value-field' }, [ latestText ])
+		]),
+		E('div', { 'class': 'cbi-value' }, [
+			E('label', { 'class': 'cbi-value-title' }, _('Update status')),
+			E('div', { 'class': 'cbi-value-field' }, [ actionButton, hintText ])
+		]),
+		E('p', { 'class': 'cbi-value-description' },
+			_('Downloads xray-ui-linux-<arch>.tar.gz from the latest GitHub release and replaces the panel binary/core, then restarts the service.'))
+	]);
+}
 
 function openPanel() {
 	const byId = (name) => document.querySelector('[name="cbid.xray-ui.main.' + name + '"]');
@@ -30,10 +230,13 @@ function openPanel() {
 
 return view.extend({
 	load: function() {
-		return uci.load('xray-ui');
+		return Promise.all([
+			uci.load('xray-ui'),
+			L.resolveDefault(callUpdateStatus(), null)
+		]);
 	},
 
-	render: function() {
+	render: function(data) {
 		let m, s, o;
 
 		m = new form.Map('xray-ui', _('Xray-UI'),
@@ -103,6 +306,20 @@ return view.extend({
 			openPanel();
 		};
 
-		return m.render();
+		const section = updateSection(data[1] || {});
+		const rendered = m.render();
+
+		// LuCI's form.Map.render() returns a Promise in some releases and a
+		// DOM node in others; support both instead of calling appendChild
+		// blindly.
+		if (rendered && typeof rendered.appendChild === 'function') {
+			rendered.appendChild(section);
+			return rendered;
+		}
+
+		return Promise.resolve(rendered).then(function(node) {
+			node.appendChild(section);
+			return node;
+		});
 	}
 });

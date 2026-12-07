@@ -35,6 +35,8 @@ CFPick：**操作台**展示服务状态和面板地址，**设置**只配置面
 - **设置**：启用服务、端口（默认 `54321`）、监听地址（`auto` = 路由器 LAN IP）、Web 路径、
   面板用户名/密码、TLS / mTLS 证书、Xray 内核路径、日志级别。
 - LuCI 保存后会重启服务，并把参数同步到面板数据库 `/etc/xray-ui/xray-ui.db`。
+- 设置页支持在线更新：检查 GitHub 最新 Release，下载 `xray-ui-linux-<arch>.tar.gz`，
+  替换面板主程序、Xray 内核和 geo 数据后自动重启服务。
 - 包内自带 xray-ui 主程序、官方 Xray-core 和 Loyalsoldier geo 数据；也可用 `NO_CORE=1`
   构建不带内核的包，复用系统 `/usr/bin/xray`。
 

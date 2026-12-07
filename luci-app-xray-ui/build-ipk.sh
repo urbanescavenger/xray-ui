@@ -144,7 +144,8 @@ echo "== building xray-ui =="
 find "$PKGDIR/etc" "$PKGDIR/usr/share" "$PKGDIR/www" -type f | while IFS= read -r f; do
 	sed -i 's/\r$//' "$f"
 done
-chmod 755 "$PKGDIR/etc/init.d/xray-ui" "$PKGDIR/etc/uci-defaults/90-xray-ui"
+chmod 755 "$PKGDIR/etc/init.d/xray-ui" "$PKGDIR/etc/uci-defaults/90-xray-ui" \
+	"$PKGDIR/usr/lib/xray-ui/app-update.sh"
 
 if [ "${NO_CORE:-0}" != "1" ]; then
 	command -v unzip >/dev/null 2>&1 || {
@@ -207,7 +208,7 @@ mkdir -p "$PKGDIR/CONTROL"
 cat > "$PKGDIR/CONTROL/control" <<EOF
 Package: $PKG
 Version: $VERSION-$RELEASE
-Depends: libc, luci-base, ca-bundle
+Depends: libc, luci-base, ca-bundle, curl
 Architecture: $ARCH
 Maintainer: urbanescavenger
 Section: luci
