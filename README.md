@@ -25,6 +25,39 @@
 更多高级配置项，详见面板
 
 ----------------------------------------------------------------------------------------------------------------------------------------------
+### OpenWrt / LuCI 版本
+
+仓库内的 [`luci-app-xray-ui/`](luci-app-xray-ui/) 是 xray-ui 的 OpenWrt LuCI 封装，结构参考
+CFPick：**操作台**展示服务状态和面板地址，**设置**只配置面板必要参数，完整的入站/用户/流量/
+订阅管理仍在 xray-ui 面板自身界面里完成，功能与普通部署一致。
+
+- **操作台**：运行状态、面板地址、面板版本，打开面板 / 启动 / 停止 / 重启。
+- **设置**：启用服务、端口（默认 `54321`）、监听地址（`auto` = 路由器 LAN IP）、Web 路径、
+  面板用户名/密码、TLS / mTLS 证书、Xray 内核路径、日志级别。
+- LuCI 保存后会重启服务，并把参数同步到面板数据库 `/etc/xray-ui/xray-ui.db`。
+- 包内自带 xray-ui 主程序、官方 Xray-core 和 Loyalsoldier geo 数据；也可用 `NO_CORE=1`
+  构建不带内核的包，复用系统 `/usr/bin/xray`。
+
+安装与自行构建：
+
+```sh
+# 从 Release 下载对应架构的 ipk
+opkg install luci-app-xray-ui_26.12.07-1_x86_64.ipk
+
+# 或者本地交叉编译打包（产物在 dist/）
+./luci-app-xray-ui/build-ipk.sh x86_64
+./luci-app-xray-ui/build-ipk.sh aarch64_cortex-a53
+./luci-app-xray-ui/build-ipk.sh arm_cortex-a7_neon-vfpv4
+./luci-app-xray-ui/build-ipk.sh arm_arm1176jzf-s_vfp
+```
+
+首次使用：LuCI → 服务 → Xray-UI → 设置 → 勾选“启用服务” → 保存并应用 → 操作台打开面板。
+面板默认账号 `admin / admin`，请立即修改。注意：未配置 TLS 证书时，面板只允许监听内网地址
+（`0.0.0.0` 会被程序强制回落到 `127.0.0.1`），因此默认 `listen=auto` 绑定路由器 LAN IP。
+当前不支持 MIPS 架构（纯 Go sqlite 后端没有 mips 实现），ARM / AArch64 / x86 均可。
+详见 [`luci-app-xray-ui/README.md`](luci-app-xray-ui/README.md)。
+
+----------------------------------------------------------------------------------------------------------------------------------------------
 
 以下安装脚本与使用说明保留作历史参考，不再更新。
     

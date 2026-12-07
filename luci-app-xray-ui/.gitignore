@@ -1,0 +1,4 @@
+# Staged build inputs (created by build-ipk.sh or CI); never commit binaries.
+root/usr/lib/xray-ui/xray-ui
+root/usr/lib/xray-ui/bin/
+root/usr/lib/lua/luci/i18n/

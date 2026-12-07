@@ -1,0 +1,25 @@
+config xray-ui 'main'
+	# 是否随系统启动并运行面板服务
+	option enabled '0'
+
+	# 面板本身的核心参数（入站/用户/订阅等仍在面板 Web 界面里管理）
+	option port '54321'
+	# auto = 自动使用路由器 LAN IP；也可填 0.0.0.0 / 127.0.0.1 / 指定 IP
+	# 注意：未配置 TLS 证书时，非内网监听会被程序强制回落到 127.0.0.1
+	option listen 'auto'
+	option web_base_path '/'
+
+	# 面板登录账号。密码留空表示不改动现有密码（首次安装时面板默认 admin/admin）
+	option username 'admin'
+	option password ''
+
+	# 面板 HTTPS / mTLS（可选，留空使用 HTTP）
+	option cert_file ''
+	option key_file ''
+	option ca_file ''
+
+	# Xray 内核路径。留空优先使用 ipk 自带内核，其次自动探测 /usr/bin/xray 等
+	option core_path ''
+
+	# debug / info / warn / error
+	option log_level 'info'

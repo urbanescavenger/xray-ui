@@ -1,0 +1,228 @@
+#!/bin/sh /etc/rc.common
+
+# xray-ui: run the standalone panel on OpenWrt under procd.
+#
+# LuCI only stores the panel's core parameters in /etc/config/xray-ui and
+# starts/stops this service. Everything else (inbounds, users, traffic,
+# subscriptions, panel settings) is still managed in the panel's own web UI.
+
+START=95
+STOP=10
+USE_PROCD=1
+
+PROG=/usr/lib/xray-ui/xray-ui
+RUNDIR=/usr/lib/xray-ui
+BINDIR=$RUNDIR/bin
+DBDIR=/etc/xray-ui
+APPLIED_FILE=$DBDIR/.luci-applied
+
+service_triggers() {
+	procd_add_reload_trigger "xray-ui"
+}
+
+log() {
+	logger -t xray-ui "$*"
+}
+
+# Map the host CPU to the Go architecture name used by xray.GetBinaryName().
+goarch() {
+	case "$(uname -m)" in
+		x86_64|amd64)   echo amd64 ;;
+		aarch64|arm64)  echo arm64 ;;
+		armv7*|armv6*|arm*) echo arm ;;
+		mips64el)       echo mips64le ;;
+		mips64)         echo mips64 ;;
+		mipsel)         echo mipsle ;;
+		mips)           echo mips ;;
+		i386|i686)      echo 386 ;;
+		s390x)          echo s390x ;;
+		riscv64)        echo riscv64 ;;
+		loongarch64|loong64) echo loong64 ;;
+		ppc64le)        echo ppc64le ;;
+		*)              echo unknown ;;
+	esac
+}
+
+# Resolve the panel listen address. "auto" means the router's LAN address,
+# because the panel refuses to expose plain HTTP on a non-private address.
+lan_ip() {
+	local ip
+
+	ip=$(ubus call network.interface.lan status 2>/dev/null |
+		jsonfilter -e '@["ipv4-address"][0].address' 2>/dev/null | head -n1)
+	ip=${ip%% *}
+	[ -n "$ip" ] && { echo "$ip"; return; }
+
+	ip=$(ip -4 addr show br-lan 2>/dev/null |
+		awk '/inet / { sub(/\/.*/, "", $2); print $2; exit }')
+	[ -n "$ip" ] && { echo "$ip"; return; }
+
+	ip=$(uci -q get network.lan.ipaddr)
+	ip=${ip%%/*}
+	[ -n "$ip" ] && { echo "$ip"; return; }
+}
+
+resolve_listen() {
+	case "$1" in
+		auto|'') lan_ip ;;
+		*)       echo "$1" ;;
+	esac
+}
+
+# Make sure bin/xray-linux-<goarch> and the geo data exist for xray-ui.
+# The ipk ships a core + geo files; when it does not (user built a binary-only
+# package), fall back to the system xray package.
+prepare_core() {
+	local core="$1" arch target f g
+
+	arch=$(goarch)
+	target=$BINDIR/xray-linux-$arch
+	mkdir -p "$BINDIR" "$DBDIR"
+
+	if [ -n "$core" ] && [ -x "$core" ] && [ "$core" != "$target" ]; then
+		# Explicitly configured core wins over the bundled one.
+		rm -f "$target"
+		ln -s "$core" "$target"
+	elif [ ! -x "$target" ]; then
+		for f in /usr/bin/xray /usr/sbin/xray /usr/lib/xray/xray /usr/share/xray/xray; do
+			[ -x "$f" ] && { ln -sf "$f" "$target"; break; }
+		done
+	fi
+
+	[ -x "$target" ] || log "no Xray core found (install xray-core or set core_path)"
+
+	for f in geoip.dat geosite.dat; do
+		[ -e "$BINDIR/$f" ] && continue
+		for g in /usr/share/xray/$f /usr/share/v2ray/$f /usr/lib/xray/$f; do
+			[ -e "$g" ] && { ln -sf "$g" "$BINDIR/$f"; break; }
+		done
+	done
+}
+
+# Signature of the UCI values that must be pushed into the panel database.
+# Resolved listen is included so a DHCP change of the LAN IP is re-applied.
+snapshot() {
+	local key listen
+	for key in enabled port listen web_base_path username password \
+		   cert_file key_file ca_file core_path log_level; do
+		printf '%s=%s\n' "$key" "$(uci -q get xray-ui.main.$key)"
+	done
+	listen=$(resolve_listen "$(uci -q get xray-ui.main.listen)")
+	printf 'resolved_listen=%s\n' "$listen"
+}
+
+# Store only a hash of the snapshot, never the credentials themselves.
+signature() {
+	snapshot | md5sum | awk '{ print $1 }'
+}
+
+# Push UCI settings into the xray-ui sqlite database using its CLI.
+apply_settings() {
+	local port listen real_listen web_base_path username password
+	local cert_file key_file ca_file
+
+	config_load xray-ui
+	config_get port main port 54321
+	config_get listen main listen auto
+	config_get web_base_path main web_base_path /
+	config_get username main username admin
+	config_get password main password ''
+	config_get cert_file main cert_file ''
+	config_get key_file main key_file ''
+	config_get ca_file main ca_file ''
+
+	mkdir -p "$DBDIR"
+
+	case "$web_base_path" in /*) ;; *) web_base_path="/$web_base_path" ;; esac
+	case "$web_base_path" in */) ;; *) web_base_path="$web_base_path/" ;; esac
+
+	real_listen=$(resolve_listen "$listen")
+	[ -n "$real_listen" ] || real_listen=127.0.0.1
+
+	if [ "$real_listen" = "0.0.0.0" ] && [ -z "$cert_file" ]; then
+		log "warning: plain HTTP on 0.0.0.0 is forced to 127.0.0.1 by the panel; configure a certificate or use a LAN IP"
+	fi
+
+	"$PROG" setting -port "$port" -listen "$real_listen" \
+		-webBasePath "$web_base_path" >/dev/null 2>&1 ||
+		log "failed to apply port/listen/base path"
+
+	# Only touch credentials when both fields are filled: an empty password
+	# means "keep whatever the panel currently has".
+	if [ -n "$username" ] && [ -n "$password" ]; then
+		"$PROG" setting -username "$username" -password "$password" \
+			>/dev/null 2>&1 || log "failed to apply panel credentials"
+	fi
+
+	# The panel requires cert and key together (or both empty).
+	if { [ -n "$cert_file" ] && [ -n "$key_file" ]; } ||
+	   { [ -z "$cert_file" ] && [ -z "$key_file" ]; }; then
+		"$PROG" cert -webCert "$cert_file" -webCertKey "$key_file" \
+			-webCa "$ca_file" >/dev/null 2>&1 ||
+			log "failed to apply TLS settings"
+	fi
+
+	signature > "$APPLIED_FILE"
+}
+
+start_service() {
+	local enabled core_path log_level current applied resolved
+
+	config_load xray-ui
+	config_get_bool enabled main enabled 0
+	[ "$enabled" = "1" ] || return 0
+
+	config_get core_path main core_path ''
+	config_get log_level main log_level info
+
+	[ -x "$PROG" ] || {
+		log "xray-ui binary not found at $PROG"
+		return 1
+	}
+
+	case "$log_level" in
+		debug|info|warn|error) ;;
+		*) log_level=info ;;
+	esac
+
+	prepare_core "$core_path"
+
+	# Custom panel templates often log to /var/log/xray; create it before the
+	# core starts (the container image used to provide this mount).
+	mkdir -p /var/log/xray
+
+	# Re-push settings only when UCI changed since the last start. This lets
+	# the panel keep changes made inside its own UI across service restarts,
+	# while a Save & Apply in LuCI still takes effect immediately.
+	current=$(signature)
+	applied=$(cat "$APPLIED_FILE" 2>/dev/null)
+	if [ "$current" != "$applied" ]; then
+		apply_settings
+	fi
+
+	# Expose the address actually bound to, so the LuCI console can build an
+	# accurate URL even when listen=auto resolves to an IPv6 address.
+	resolved=$(resolve_listen "$(uci -q get xray-ui.main.listen)")
+	[ -n "$resolved" ] || resolved=127.0.0.1
+	echo "$resolved" > /tmp/xray-ui.listen
+
+	procd_open_instance
+	# cd via the shell: some procd builds ignore procd_set_param workdir.
+	procd_set_param command /bin/sh -c "cd $RUNDIR && exec ./xray-ui run"
+	procd_set_param env XUI_LOG_LEVEL="$log_level"
+	# Make the core look for geoip.dat/geosite.dat in our bin/ even when it is
+	# a symlink to /usr/bin/xray (Xray otherwise uses the real executable dir).
+	procd_set_param env XRAY_LOCATION_ASSET="$BINDIR"
+	procd_set_param respawn 3600 5 5
+	procd_set_param term_timeout 10
+	procd_set_param stdout 1
+	procd_set_param stderr 1
+	procd_close_instance
+
+	log "started on $RUNDIR"
+}
+
+reload_service() {
+	stop
+	start
+}

@@ -1,0 +1,11 @@
+#!/bin/sh
+
+[ -n "$IPKG_INSTROOT" ] && exit 0
+
+mkdir -p /etc/xray-ui /usr/lib/xray-ui/bin
+chmod 755 /etc/xray-ui /usr/lib/xray-ui /usr/lib/xray-ui/bin
+
+# Make the new rpcd ucode object visible without a reboot.
+/etc/init.d/rpcd reload 2>/dev/null
+
+exit 0

@@ -1,0 +1,17 @@
+{
+	"luci-app-xray-ui": {
+		"description": "Grant UCI and service access for luci-app-xray-ui",
+		"read": {
+			"ubus": {
+				"xray-ui": [ "status" ]
+			},
+			"uci": [ "xray-ui" ]
+		},
+		"write": {
+			"ubus": {
+				"xray-ui": [ "start", "stop", "restart" ]
+			},
+			"uci": [ "xray-ui" ]
+		}
+	}
+}

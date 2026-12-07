@@ -1,0 +1,31 @@
+{
+	"admin/services/xray-ui": {
+		"title": "Xray-UI",
+		"order": 98,
+		"action": {
+			"type": "firstchild"
+		},
+		"depends": {
+			"acl": [ "luci-app-xray-ui" ],
+			"uci": { "xray-ui": true }
+		}
+	},
+
+	"admin/services/xray-ui/console": {
+		"title": "Operations Console",
+		"order": 1,
+		"action": {
+			"type": "view",
+			"path": "xray-ui/console"
+		}
+	},
+
+	"admin/services/xray-ui/settings": {
+		"title": "Settings",
+		"order": 2,
+		"action": {
+			"type": "view",
+			"path": "xray-ui/settings"
+		}
+	}
+}

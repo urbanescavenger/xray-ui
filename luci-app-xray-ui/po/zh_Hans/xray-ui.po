@@ -1,0 +1,147 @@
+msgid ""
+msgstr "Content-Type: text/plain; charset=UTF-8\n"
+"Project-Id-Version: luci-app-xray-ui\n"
+"Language: zh_Hans\n"
+"MIME-Version: 1.0\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Operations Console"
+msgstr "操作台"
+
+msgid "Open panel"
+msgstr "打开面板"
+
+msgid "RUNNING"
+msgstr "运行中"
+
+msgid "NOT RUNNING"
+msgstr "未运行"
+
+msgid "service enabled"
+msgstr "服务已启用"
+
+msgid "service disabled"
+msgstr "服务未启用"
+
+msgid "Disabled"
+msgstr "未启用"
+
+msgid "Request failed"
+msgstr "请求失败"
+
+msgid "This page starts and stops the standalone xray-ui panel and opens it. Inbound, user, traffic and subscription management all happen in the panel itself."
+msgstr "本页用于启动/停止独立面板并打开它。入站、用户、流量、订阅等管理都在面板自身界面中完成。"
+
+msgid "Run status"
+msgstr "运行状态"
+
+msgid "Panel address"
+msgstr "面板地址"
+
+msgid "Panel version"
+msgstr "面板版本"
+
+msgid "Start"
+msgstr "启动"
+
+msgid "Stop"
+msgstr "停止"
+
+msgid "Restart"
+msgstr "重启"
+
+msgid "Service started."
+msgstr "服务已启动。"
+
+msgid "Service stopped."
+msgstr "服务已停止。"
+
+msgid "Service restarted."
+msgstr "服务已重启。"
+
+msgid "Panel parameters (port, listen address, web path, credentials, TLS) are configured in "
+msgstr "面板参数（端口、监听地址、Web 路径、账号密码、TLS）在"
+
+msgid "Settings"
+msgstr "设置"
+
+msgid "Xray-UI"
+msgstr "Xray-UI"
+
+msgid "LuCI only configures the panel service and its core parameters. Inbounds, users, traffic, subscriptions and the remaining options stay in the panel web UI."
+msgstr "LuCI 只配置面板服务及其核心参数。入站、用户、流量、订阅以及其余选项仍在面板 Web 界面中管理。"
+
+msgid "Enable service"
+msgstr "启用服务"
+
+msgid "Start xray-ui at boot and keep it running under procd."
+msgstr "开机启动 xray-ui，并由 procd 保持运行。"
+
+msgid "Panel port"
+msgstr "面板端口"
+
+msgid "The port the panel listens on. Default 54321."
+msgstr "面板监听的端口，默认 54321。"
+
+msgid "Listen address"
+msgstr "监听地址"
+
+msgid "auto uses the router LAN IP. Plain HTTP is only exposed on private addresses; 0.0.0.0 needs a TLS certificate, otherwise the panel falls back to 127.0.0.1."
+msgstr "auto 自动使用路由器 LAN IP。纯 HTTP 只允许监听内网地址；0.0.0.0 需要配置 TLS 证书，否则面板会自动回落到 127.0.0.1。"
+
+msgid "Web base path"
+msgstr "Web 路径"
+
+msgid "URL prefix of the panel, for example / or /xui/."
+msgstr "面板的 URL 前缀，例如 / 或 /xui/。"
+
+msgid "Panel username"
+msgstr "面板用户名"
+
+msgid "Panel password"
+msgstr "面板密码"
+
+msgid "Leave empty to keep the current panel password. To change the username or password, fill in both fields; they are applied on Save & Apply."
+msgstr "留空表示保持当前面板密码不变。要修改用户名或密码，请两项都填写，保存并应用后写入。"
+
+msgid "TLS certificate file"
+msgstr "TLS 证书文件"
+
+msgid "Optional. Public certificate (PEM). Must be used together with the private key."
+msgstr "可选。公钥证书（PEM），必须与私钥一起配置。"
+
+msgid "TLS private key file"
+msgstr "TLS 私钥文件"
+
+msgid "Optional. Private key (PEM) for the certificate above."
+msgstr "可选。与上面证书对应的私钥（PEM）。"
+
+msgid "mTLS CA file"
+msgstr "mTLS CA 文件"
+
+msgid "Optional. Client CA for mutual TLS. Requires the certificate and key above."
+msgstr "可选。双向 TLS 的客户端 CA，需要同时配置证书和私钥。"
+
+msgid "Xray core path"
+msgstr "Xray 内核路径"
+
+msgid "Optional. Leave empty to use the bundled core, or automatically use /usr/bin/xray when the package was built without one."
+msgstr "可选。留空时优先使用安装包自带内核；若安装包未带内核则自动使用 /usr/bin/xray。"
+
+msgid "Log level"
+msgstr "日志级别"
+
+msgid "Debug"
+msgstr "调试"
+
+msgid "Info"
+msgstr "信息"
+
+msgid "Warning"
+msgstr "警告"
+
+msgid "Error"
+msgstr "错误"
+
+msgid "Opens the panel in a new tab using the values currently in the form. Save & Apply first if you changed them."
+msgstr "使用表单当前值在新标签页打开面板。若刚修改过参数，请先“保存并应用”。"

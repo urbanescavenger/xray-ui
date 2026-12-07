@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	_ "time/tzdata"
 	_ "unsafe"
 	"xray-ui/config"
 	"xray-ui/database"

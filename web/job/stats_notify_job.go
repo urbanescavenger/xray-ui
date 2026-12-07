@@ -51,7 +51,7 @@ func (j *StatsNotifyJob) UserLoginNotify(username string, ip string, time string
 	//get hostname
 	name, err := os.Hostname()
 	if err != nil {
-		fmt.Println("get hostname error: ", err)
+		logger.Debug("get hostname error: ", err)
 		return
 	}
 	if status == LoginSuccess {
@@ -66,9 +66,15 @@ func (j *StatsNotifyJob) UserLoginNotify(username string, ip string, time string
 }
 
 func (j *StatsNotifyJob) SSHStatusLoginNotify(xuiStartTime string) {
-	getSSHUserNumber, error := exec.Command("bash", "-c", "who | awk  '{print $1}' | wc -l").Output()
+	// Miniature OpenWrt builds often ship busybox without `who`; this job runs
+	// every 2 seconds, so stay quiet instead of flooding the log.
+	if _, err := exec.LookPath("who"); err != nil {
+		return
+	}
+
+	getSSHUserNumber, error := exec.Command("sh", "-c", "who | awk  '{print $1}' | wc -l").Output()
 	if error != nil {
-		fmt.Println("getSSHUserNumber error: ", error)
+		logger.Debug("getSSHUserNumber error: ", error)
 		return
 	}
 	var numberInt int
@@ -82,18 +88,18 @@ func (j *StatsNotifyJob) SSHStatusLoginNotify(xuiStartTime string) {
 		//hostname
 		name, err := os.Hostname()
 		if err != nil {
-			fmt.Println("get hostname error: ", err)
+			logger.Debug("get hostname error: ", err)
 			return
 		}
 		//Time compare,need if xray-ui got restart while ssh already exist users
-		SSHLoginTime, error := exec.Command("bash", "-c", "who | awk  '{print $3,$4}' | tail -n 1 ").Output()
+		SSHLoginTime, error := exec.Command("sh", "-c", "who | awk  '{print $3,$4}' | tail -n 1 ").Output()
 		if error != nil {
-			fmt.Println("getLoginTime error: ", error.Error())
+			logger.Debug("getLoginTime error: ", error.Error())
 			return
 		}
 		/*
 			//TODO:time compare if xray-ui get restart and there exist logging users
-			XUIRunTime, error := exec.Command("bash", "-c", " systemctl status xray-ui | grep Active| tail -n 1 | awk '{print $6,$7}' ").Output()
+			XUIRunTime, error := exec.Command("sh", "-c", " systemctl status xray-ui | grep Active| tail -n 1 | awk '{print $6,$7}' ").Output()
 			if error != nil {
 				fmt.Println("getXUIRunTime error:", error.Error())
 				return
@@ -107,15 +113,15 @@ func (j *StatsNotifyJob) SSHStatusLoginNotify(xuiStartTime string) {
 			fmt.Printf("SSHLogin[%s] early than XRAY-UI start[%s]\r\n", SSHLoginTimeStr, xuiStartTime)
 		}
 
-		SSHLoginUserName, error := exec.Command("bash", "-c", "who | awk  '{print $1}'| tail -n 1").Output()
+		SSHLoginUserName, error := exec.Command("sh", "-c", "who | awk  '{print $1}'| tail -n 1").Output()
 		if error != nil {
-			fmt.Println("getSSHLoginUserName error: ", error.Error())
+			logger.Debug("getSSHLoginUserName error: ", error.Error())
 			return
 		}
 
-		SSHLoginIpAddr, error := exec.Command("bash", "-c", "who | awk -F [\\(\\)] 'NR==1 {print $2}'").Output()
+		SSHLoginIpAddr, error := exec.Command("sh", "-c", "who | awk -F [\\(\\)] 'NR==1 {print $2}'").Output()
 		if error != nil {
-			fmt.Println("getSSHLoginIpAddr error: ", error)
+			logger.Debug("getSSHLoginIpAddr error: ", error)
 			return
 		}
 

@@ -1,9 +1,9 @@
 .idea
 tmp
 dist/
-xray-ui-*.tar.gz
-xray-ui/
+/xray-ui-*.tar.gz
+/xray-ui/
 bin/
 release.sh
 .sync*
-xray-ui
+/xray-ui

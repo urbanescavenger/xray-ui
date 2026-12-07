@@ -393,7 +393,7 @@ func ensureNFTablesPortHoppingRules(inbounds []hysteriaPortHoppingInbound) error
 			continue
 		}
 		command := fmt.Sprintf("nft add rule inet hysteria_porthopping prerouting udp dport %s counter redirect to :%d", inbound.Ports, inbound.Port)
-		output, err := exec.Command("bash", "-lc", command).CombinedOutput()
+		output, err := exec.Command("sh", "-c", command).CombinedOutput()
 		if err != nil {
 			return fmt.Errorf("nft 添加 Hysteria 端口跳跃规则失败: %s", strings.TrimSpace(string(output)))
 		}
@@ -447,7 +447,7 @@ func ensureNFTChain() error {
 		return nil
 	}
 	command := "nft add chain inet hysteria_porthopping prerouting '{ type nat hook prerouting priority dstnat; policy accept; }'"
-	output, err := exec.Command("bash", "-lc", command).CombinedOutput()
+	output, err := exec.Command("sh", "-c", command).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("创建 nft Hysteria prerouting 链失败: %s", strings.TrimSpace(string(output)))
 	}
