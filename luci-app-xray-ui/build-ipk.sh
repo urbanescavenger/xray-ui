@@ -91,6 +91,11 @@ case "$ARCH" in
 		;;
 esac
 
+# dash does not treat an expanded word like GOARM=7 as an assignment prefix,
+# so export these explicitly instead of putting them in front of go build.
+if [ -n "$GOARM" ]; then export GOARM; fi
+if [ -n "$GOMIPS" ]; then export GOMIPS; fi
+
 command -v go >/dev/null 2>&1 || {
 	echo "go toolchain not found in PATH" >&2
 	exit 1
@@ -127,8 +132,7 @@ cp -R "$HERE/htdocs/." "$PKGDIR/www/"
 echo "== building xray-ui =="
 (
 	cd "$REPO"
-	CGO_ENABLED=0 GOOS=linux GOARCH=$GOARCH ${GOARM:+GOARM=$GOARM} \
-		${GOMIPS:+GOMIPS=$GOMIPS} \
+	CGO_ENABLED=0 GOOS=linux GOARCH="$GOARCH" \
 		go build -trimpath -ldflags '-s -w -buildid=' \
 		-o "$PKGDIR/usr/lib/xray-ui/xray-ui" .
 )
