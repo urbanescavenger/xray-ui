@@ -5,7 +5,10 @@ PKG_NAME:=luci-app-xray-ui
 LUCI_TITLE:=Xray-UI - Xray multi-protocol panel
 LUCI_DESCRIPTION:=LuCI wrapper for the xray-ui panel. LuCI configures and runs \
 the panel; inbound, user, traffic and subscription management stay in the panel UI.
-LUCI_DEPENDS:=+luci-base +ca-bundle +curl
+# luci-base is a runtime requirement, but listing it here would make the SDK
+# build luci-base -> lucihttp, and the SDK image lacks lua. The ipk control
+# (build-ipk.sh) still declares luci-base for opkg installs.
+LUCI_DEPENDS:=+ca-bundle +curl
 
 # The package ships a prebuilt Go binary and (by default) an Xray core, so it is
 # architecture specific. Stage root/usr/lib/xray-ui with build-ipk.sh, or let
