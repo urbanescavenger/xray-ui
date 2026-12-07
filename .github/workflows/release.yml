@@ -6,6 +6,10 @@ on:
       - "*"
   workflow_dispatch:
 
+# 仓库默认 GITHUB_TOKEN 为只读，上传 release 资产需要写权限
+permissions:
+  contents: write
+
 jobs:
   build:
     strategy:
