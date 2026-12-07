@@ -41,8 +41,11 @@ CFPick：**操作台**展示服务状态和面板地址，**设置**只配置面
 安装与自行构建：
 
 ```sh
-# 从 Release 下载对应架构的 ipk
+# 从 Release 下载对应架构的 ipk（OpenWrt 24.10 及更早）
 opkg install luci-app-xray-ui_26.12.07-1_x86_64.ipk
+
+# OpenWrt 25.12+ 使用 apk（目前 CI 为 x86_64 构建）
+apk add --allow-untrusted luci-app-xray-ui-26.12.07-r1.apk
 
 # 或者本地交叉编译打包（产物在 dist/）
 ./luci-app-xray-ui/build-ipk.sh x86_64

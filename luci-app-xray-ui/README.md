@@ -18,8 +18,14 @@ LuCI 只做“入口 + 服务托管 + 核心参数”。这与 CFPick 的 LuCI �
 opkg install luci-app-xray-ui_26.12.07-1_x86_64.ipk
 ```
 
-> 当前 CI 产物是 opkg 使用的 `.ipk`（OpenWrt 24.10 及更早）。OpenWrt 25.12+ 改用 APK，
-> 暂未提供 `.apk`；需要时可按同样思路用 OpenWrt SDK 打包。
+> OpenWrt 24.10 及更早用 `.ipk`；25.12+ 使用 APK。CI 目前为 **x86_64** 额外构建
+> `luci-app-xray-ui-26.12.07-r1.apk`，可直接：
+>
+> ```sh
+> apk add --allow-untrusted luci-app-xray-ui-26.12.07-r1.apk
+> ```
+>
+> 其它架构暂时仍只有 ipk。
 
 包内自带：
 
