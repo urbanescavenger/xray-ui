@@ -85,6 +85,36 @@
                                 <setting-list-item type="text" title="时区" desc="定时任务按照该时区的时间运行，重启面板生效" v-model="allSetting.timeLocation"></setting-list-item>
                             </a-list>
                         </a-tab-pane>
+                        <a-tab-pane key="6" tab="更新">
+                            <a-list item-layout="horizontal" style="background: white">
+                                <a-list-item>
+                                    <a-list-item-meta title="运行环境" :description="updateInfo.environmentLabel || '检测中'"></a-list-item-meta>
+                                </a-list-item>
+                                <a-list-item>
+                                    <a-list-item-meta title="当前版本" :description="updateInfo.current || '—'"></a-list-item-meta>
+                                </a-list-item>
+                                <a-list-item>
+                                    <a-list-item-meta title="最新版本" :description="updateInfo.latest || '—'"></a-list-item-meta>
+                                </a-list-item>
+                                <a-list-item>
+                                    <a-list-item-meta title="更新状态" :description="updateStatusText"></a-list-item-meta>
+                                </a-list-item>
+                            </a-list>
+                            <div v-if="updateInfo.note" style="background: white; padding: 0 24px 16px">
+                                <a-alert type="info" show-icon>
+                                    <template slot="message">
+                                        <pre style="margin: 0; white-space: pre-wrap; font-family: inherit">[[ updateInfo.note ]]</pre>
+                                    </template>
+                                </a-alert>
+                            </div>
+                            <div style="background: white; padding: 16px 24px 24px">
+                                <a-space>
+                                    <a-button type="primary" :loading="updateInfo.checking" :disabled="updateInfo.updating" @click="checkUpdate">检查更新</a-button>
+                                    <a-button v-if="updateInfo.environment === 'openwrt' || updateInfo.environment === 'systemd'" type="primary" :disabled="!updateInfo.available || updateInfo.updating" @click="runUpdate">立即更新</a-button>
+                                    <a-button v-else-if="updateInfo.environment === 'docker'" @click="copyDockerUpdate">复制更新命令</a-button>
+                                </a-space>
+                            </div>
+                        </a-tab-pane>
                     </a-tabs>
                 </a-space>
             </a-spin>
@@ -105,6 +135,41 @@
             allSetting: new AllSetting(),
             saveBtnDisable: true,
             user: {},
+            updateInfo: {
+                environment: "",
+                environmentLabel: "",
+                current: "",
+                latest: "",
+                available: false,
+                updating: false,
+                state: "idle",
+                message: "",
+                note: "",
+                checking: false,
+            },
+            updateTimer: null,
+        },
+        computed: {
+            updateStatusText() {
+                const s = this.updateInfo;
+                switch (s.state) {
+                    case 'checking': return '检查中…';
+                    case 'available': return s.message || '发现新版本';
+                    case 'updating': return s.message || '更新中…';
+                    case 'done': return s.message || '更新完成';
+                    case 'error': return s.message || '更新失败';
+                    case 'latest': return s.message || '已是最新版本';
+                    default: return s.message || '—';
+                }
+            },
+            dockerUpdateCommand() {
+                return 'docker pull urbanescavenger/xray-ui:latest\n' +
+                    '# 然后按原参数重建容器，例如：\n' +
+                    'docker rm -f xray-ui\n' +
+                    'docker run -d --net=host -v /etc/xray-ui:/etc/xray-ui --restart=unless-stopped --name xray-ui urbanescavenger/xray-ui:latest\n\n' +
+                    '# 使用 docker compose 时：\n' +
+                    'docker compose pull && docker compose up -d';
+            },
         },
         methods: {
             loading(spinning = true) {
@@ -154,14 +219,129 @@
                     await PromiseUtil.sleep(5000);
                     location.reload();
                 }
-            }
+            },
+            applyUpdateStatus(obj) {
+                if (!obj) return;
+                this.updateInfo.environment = obj.environment || this.updateInfo.environment || '';
+                this.updateInfo.environmentLabel = obj.environmentLabel || this.updateInfo.environmentLabel || '';
+                if (obj.current) this.updateInfo.current = obj.current;
+                if (obj.latest) this.updateInfo.latest = obj.latest;
+                this.updateInfo.available = !!obj.available;
+                this.updateInfo.updating = !!obj.updating;
+                this.updateInfo.state = obj.state || this.updateInfo.state;
+                this.updateInfo.message = obj.message || '';
+                this.updateInfo.note = obj.note || this.updateInfo.note;
+                if (this.updateInfo.updating) {
+                    this.startUpdatePolling();
+                }
+            },
+            async getUpdateStatus() {
+                try {
+                    const resp = await axios.post("/xui/setting/updateStatus");
+                    if (resp.data && resp.data.success) {
+                        this.applyUpdateStatus(resp.data.obj);
+                    }
+                } catch (e) {
+                    // Panel is starting or restarting; ignore.
+                }
+            },
+            async checkUpdate() {
+                if (this.updateInfo.checking || this.updateInfo.updating) return;
+                this.updateInfo.checking = true;
+                this.updateInfo.state = 'checking';
+                this.updateInfo.message = '';
+                const msg = await HttpUtil.post("/xui/setting/updateCheck");
+                this.updateInfo.checking = false;
+                if (msg.obj) {
+                    this.applyUpdateStatus(msg.obj);
+                } else {
+                    this.updateInfo.state = 'error';
+                    this.updateInfo.message = msg.msg || '检查更新失败';
+                }
+            },
+            async runUpdate() {
+                if (!this.updateInfo.available || this.updateInfo.updating) return;
+                const ok = await new Promise(resolve => {
+                    this.$confirm({
+                        title: '在线更新',
+                        content: '将下载并安装最新版本，更新期间面板和 Xray 会短暂重启。是否继续？',
+                        okText: '确定',
+                        cancelText: '取消',
+                        onOk: () => resolve(true),
+                        onCancel: () => resolve(false),
+                    });
+                });
+                if (!ok) return;
+                this.updateInfo.state = 'updating';
+                this.updateInfo.message = '正在启动更新…';
+                const msg = await HttpUtil.post("/xui/setting/updateStart");
+                if (!msg.success) {
+                    this.updateInfo.state = 'error';
+                    this.updateInfo.message = msg.msg || '更新启动失败';
+                    return;
+                }
+                this.applyUpdateStatus(msg.obj);
+                this.updateInfo.updating = true;
+                this.updateInfo.state = 'updating';
+                this.updateInfo.message = '正在启动更新…';
+                this.startUpdatePolling();
+            },
+            startUpdatePolling() {
+                if (this.updateTimer) return;
+                this.updateTimer = setInterval(async () => {
+                    try {
+                        const resp = await axios.post("/xui/setting/updateStatus");
+                        if (!resp.data || !resp.data.success || !resp.data.obj) return;
+                        this.applyUpdateStatus(resp.data.obj);
+                        const st = resp.data.obj;
+                        if (!st.updating && (st.state === 'done' || st.state === 'error')) {
+                            this.stopUpdatePolling();
+                            if (st.state === 'done') {
+                                this.$message.success(st.message || '更新完成');
+                            }
+                        }
+                    } catch (e) {
+                        // The panel may be restarting; keep polling until it is back.
+                    }
+                }, 2000);
+            },
+            stopUpdatePolling() {
+                if (this.updateTimer) {
+                    clearInterval(this.updateTimer);
+                    this.updateTimer = null;
+                }
+            },
+            copyDockerUpdate() {
+                const text = this.dockerUpdateCommand;
+                if (window.isSecureContext && navigator.clipboard && navigator.clipboard.writeText) {
+                    navigator.clipboard.writeText(text).then(() => {
+                        this.$message.success('更新命令已复制');
+                    });
+                    return;
+                }
+                const el = document.createElement('textarea');
+                el.value = text;
+                document.body.appendChild(el);
+                el.select();
+                try {
+                    document.execCommand('copy');
+                    this.$message.success('更新命令已复制');
+                } catch (e) {
+                    this.$message.info(text);
+                }
+                document.body.removeChild(el);
+            },
         },
         async mounted() {
             await this.getAllSetting();
+            await this.getUpdateStatus();
             while (true) {
                 await PromiseUtil.sleep(1000);
                 this.saveBtnDisable = this.oldAllSetting.equals(this.allSetting);
             }
+        },
+        beforeDestroy() {
+            this.stopUpdatePolling();
         },
     });
 

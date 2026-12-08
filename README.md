@@ -22,6 +22,8 @@
 流量统计，限制流量，限制到期时间
 可自定义 xray 配置模板
 支持 https 访问面板（自备域名 + ssl 证书）
+面板“设置 → 更新”支持在线更新：OpenWrt 安装包走 apk/opkg，脚本安装替换 Release
+二进制/内核，Docker 部署提示在宿主机更新镜像
 更多高级配置项，详见面板
 
 ----------------------------------------------------------------------------------------------------------------------------------------------
@@ -35,8 +37,10 @@ CFPick：**操作台**展示服务状态和面板地址，**设置**只配置面
 - **设置**：启用服务、端口（默认 `54321`）、监听地址（`auto` = 路由器 LAN IP）、Web 路径、
   面板用户名/密码、TLS / mTLS 证书、Xray 内核路径、日志级别。
 - LuCI 保存后会重启服务，并把参数同步到面板数据库 `/etc/xray-ui/xray-ui.db`。
-- 设置页支持在线更新：检查 GitHub 最新 Release，下载 `xray-ui-linux-<arch>.tar.gz`，
-  替换面板主程序、Xray 内核和 geo 数据后自动重启服务。
+- 设置页和面板的“设置 → 更新”支持在线更新：OpenWrt 下用 `apk`/`opkg` 安装
+  Release 中对应架构的软件包；脚本安装则下载 `xray-ui-linux-<arch>.tar.gz` 替换
+  面板主程序、Xray 内核和 geo 数据后自动重启服务。Docker 部署会提示在宿主机
+  `docker pull` 后重建容器。
 - 包内自带 xray-ui 主程序、官方 Xray-core 和 Loyalsoldier geo 数据；也可用 `NO_CORE=1`
   构建不带内核的包，复用系统 `/usr/bin/xray`。
 
@@ -244,6 +248,9 @@ xray-ui  选择10
 docker pull urbanescavenger/xray-ui:latest
 # GitHub Container Registry（package 默认私有，需先 docker login ghcr.io）
 docker pull ghcr.io/urbanescavenger/xray-ui:latest
+
+# 更新：Docker 部署请在宿主机重新 pull 后按原参数重建容器；
+# 面板“设置 → 更新”会显示对应命令，不会在容器内替换程序。
 
 docker run -d --net=host \
   -v /etc/xray-ui:/etc/xray-ui \

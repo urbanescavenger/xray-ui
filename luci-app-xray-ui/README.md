@@ -90,14 +90,25 @@ LuCI 保存后会重启服务，并把 UCI 值同步进面板数据库（`/etc/x
 
 ### 在线更新
 
-设置页底部有“在线更新”区块：
+设置页底部有“在线更新”区块，面板设置页的“更新”标签也使用同一套逻辑：
 
 - 显示当前面板版本和 GitHub 最新 Release 版本；
 - “检查更新”会请求 GitHub API；
-- 有更新时按钮变为“在线更新”，确认后下载
-  `xray-ui-linux-<arch>.tar.gz`，替换面板主程序、Xray 内核和 geo 数据，并自动重启服务；
-- 更新期间面板和 Xray 会短暂中断；更新脚本是 `/usr/lib/xray-ui/app-update.sh`，
-  日志在 `/tmp/xray-ui-update.log`，状态在 `/tmp/xray-ui-update.status`。
+- 有更新时按钮变为“在线更新”，确认后按安装方式执行：
+  - **OpenWrt（ipk / apk 安装）**：下载 Release 中对应架构的软件包，用 `apk`
+    或 `opkg` 安装后重启服务；APK 目前只发布 x86_64；
+  - **脚本安装（systemd）**：下载 `xray-ui-linux-<arch>.tar.gz`，替换面板主程序、
+    Xray 内核、geo 数据和服务单元后重启 systemd 服务；
+- **Docker 部署不在容器内更新**：重建容器会丢掉容器内的改动，面板设置页会显示
+  在宿主机 `docker pull` + 重建容器的命令；
+- 更新期间面板和 Xray 会短暂中断；入口脚本是 `/usr/lib/xray-ui/app-update.sh`
+  （实际逻辑在 `xray-ui update`），日志在 `/tmp/xray-ui-update.log`，
+  状态在 `/tmp/xray-ui-update.status`。
+
+> 从旧版本升级到带新更新器的版本时，需要先手动安装一次 Release 中的 ipk/apk
+> （脚本安装则手动跑一次 `xray-ui update` 或安装 tarball）；之后在线更新才会走新逻辑。
+> LuCI 用户请直接安装 ipk/apk：旧版的 tarball 在线更新只替换面板二进制，不会更新
+> LuCI 页面文件和 rpcd/ucode。
 
 ### 监听地址与 HTTPS
 

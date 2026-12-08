@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	_ "time/tzdata"
 	_ "unsafe"
@@ -390,6 +391,7 @@ func main() {
 		fmt.Println("    v2-ui          migrate form v2-ui")
 		fmt.Println("    setting        set settings")
 		fmt.Println("    geoip          down geoip and geosite")
+		fmt.Println("    update         check or install panel updates")
 	}
 
 	flag.Parse()
@@ -440,6 +442,41 @@ func main() {
 			return
 		}
 		UpdateAllip()
+	case "update":
+		args := os.Args[2:]
+		if len(args) < 1 {
+			fmt.Println("usage: xray-ui update check|install|status")
+			return
+		}
+		switch args[0] {
+		case "check":
+			st, err := service.CheckPanelUpdate()
+			available := 0
+			if st.Available {
+				available = 1
+			}
+			fmt.Printf("current=%s\nlatest=%s\navailable=%d\n", st.Current, st.Latest, available)
+			if err != nil {
+				fmt.Printf("error=%s\n", strings.ReplaceAll(err.Error(), "\n", " "))
+				return
+			}
+			if st.State == "error" {
+				fmt.Printf("error=%s\n", strings.ReplaceAll(st.Message, "\n", " "))
+			}
+		case "install":
+			if err := service.RunUpdateSync(); err != nil {
+				fmt.Println("update failed:", err)
+				os.Exit(1)
+			}
+			fmt.Println("update finished")
+		case "status":
+			st := service.GetUpdateStatus()
+			fmt.Printf("current=%s\nlatest=%s\navailable=%t\nstate=%s\nmessage=%s\nenvironment=%s\n",
+				st.Current, st.Latest, st.Available, st.State,
+				strings.ReplaceAll(st.Message, "\n", " "), st.Environment)
+		default:
+			fmt.Println("usage: xray-ui update check|install|status")
+		}
 	case "cert":
 		err := settingCmd.Parse(os.Args[2:])
 		if err != nil {

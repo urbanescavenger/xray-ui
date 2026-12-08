@@ -129,8 +129,12 @@ jobs:
           rsync -a --exclude '.git' "$GITHUB_WORKSPACE/luci-app-xray-ui/" \
             package/luci-app-xray-ui/
           echo "CONFIG_PACKAGE_luci-app-xray-ui=y" > .config
+          # Keep the APK version equal to the panel version embedded from
+          # config/version, otherwise the in-panel updater sees the same old
+          # version after installing the package.
+          pkg_version="$(tr -d ' \t\r\n' < "$GITHUB_WORKSPACE/config/version")"
           make defconfig
-          make package/luci-app-xray-ui/compile V=s
+          make package/luci-app-xray-ui/compile V=s XRAY_UI_VERSION="$pkg_version"
 
       - name: Collect APK
         run: |

@@ -66,19 +66,34 @@ function updater_running() {
 	if (pid <= 0)
 		return false;
 
-	return system('kill -0 ' + pid + ' >/dev/null 2>&1') == 0;
+	if (system('kill -0 ' + pid + ' >/dev/null 2>&1') != 0)
+		return false;
+
+	// A stale lock whose PID was reused by the panel would otherwise report
+	// "updating" forever. When pgrep is available, also require an actual
+	// xray-ui update process.
+	if (system('command -v pgrep >/dev/null 2>&1') == 0)
+		return system('pgrep -f "[x]ray-ui update" >/dev/null 2>&1') == 0;
+
+	return true;
 }
 
 function update_status_data() {
 	let kv = parse_kv(read_file(UPDATE_STATUS));
 	let current = trim(command_output(shquote(PROG) + ' -v 2>/dev/null'));
 	let updating = updater_running();
+	let state = updating ? 'updating' : (kv.state || 'idle');
+
+	// An updater that died mid-update leaves state=updating in the status
+	// file. Do not report "updating" forever when the lock is gone.
+	if (!updating && state == 'updating')
+		state = 'error';
 
 	return {
 		ok: true,
 		current_version: current,
 		latest: kv.latest || '',
-		state: updating ? 'updating' : (kv.state || 'idle'),
+		state: state,
 		updating: updating,
 		message: kv.message || ''
 	};

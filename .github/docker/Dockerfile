@@ -24,6 +24,9 @@ RUN chmod +x  ./DockerInit.sh && \
 # ========================================================
 FROM --platform=$TARGETPLATFORM alpine
 ENV TZ=Asia/Shanghai
+# The panel detects this and refuses in-container updates; update the image on
+# the host instead (docker pull + recreate).
+ENV XRAY_UI_RUNTIME=docker
 WORKDIR /app
 
 RUN apk add --no-cache --update \

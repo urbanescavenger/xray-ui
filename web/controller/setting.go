@@ -35,6 +35,9 @@ func (a *SettingController) initRouter(g *gin.RouterGroup) {
 	g.POST("/update", a.updateSetting)
 	g.POST("/updateUser", a.updateUser)
 	g.POST("/restartPanel", a.restartPanel)
+	g.POST("/updateStatus", a.updateStatus)
+	g.POST("/updateCheck", a.updateCheck)
+	g.POST("/updateStart", a.updateStart)
 }
 
 func (a *SettingController) getAllSetting(c *gin.Context) {
@@ -85,4 +88,18 @@ func (a *SettingController) updateUser(c *gin.Context) {
 func (a *SettingController) restartPanel(c *gin.Context) {
 	err := a.panelService.RestartPanel(time.Second * 3)
 	jsonMsg(c, "重启面板", err)
+}
+
+func (a *SettingController) updateStatus(c *gin.Context) {
+	jsonObj(c, service.GetUpdateStatus(), nil)
+}
+
+func (a *SettingController) updateCheck(c *gin.Context) {
+	st, err := service.CheckPanelUpdate()
+	jsonObj(c, st, err)
+}
+
+func (a *SettingController) updateStart(c *gin.Context) {
+	err := service.StartPanelUpdate()
+	jsonObj(c, service.GetUpdateStatus(), err)
 }

@@ -170,8 +170,8 @@ msgstr "下载并安装最新版本？更新期间面板和 Xray 会短暂重启
 msgid "Downloading and replacing the panel…"
 msgstr "正在下载并替换面板…"
 
-msgid "Downloads xray-ui-linux-<arch>.tar.gz from the latest GitHub release and replaces the panel binary/core, then restarts the service."
-msgstr "从 GitHub 最新 Release 下载 xray-ui-linux-<arch>.tar.gz，替换面板主程序和内核后重启服务。"
+msgid "On OpenWrt it installs the matching apk/ipk package from the latest GitHub release; script installs replace the panel binary/core from the tar.gz. The service restarts when the update finishes."
+msgstr "OpenWrt 下安装 GitHub 最新 Release 中对应架构的 apk/ipk 包；脚本安装则下载 tar.gz 替换面板主程序和内核。更新完成后自动重启服务。"
 
 msgid "Latest version"
 msgstr "最新版本"

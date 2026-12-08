@@ -200,7 +200,7 @@ function updateSection(initial) {
 			E('div', { 'class': 'cbi-value-field' }, [ actionButton, hintText ])
 		]),
 		E('p', { 'class': 'cbi-value-description' },
-			_('Downloads xray-ui-linux-<arch>.tar.gz from the latest GitHub release and replaces the panel binary/core, then restarts the service.'))
+			_('On OpenWrt it installs the matching apk/ipk package from the latest GitHub release; script installs replace the panel binary/core from the tar.gz. The service restarts when the update finishes.'))
 	]);
 }
 
