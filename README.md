@@ -4,7 +4,7 @@
 上游已于 2026-11 归档停止维护，本仓库沿用 `xray-ui` 名称继续维护。
 
 - 上游基线：commit `8b2855e`（版本 26.10.31）
-- 本分支当前版本：`26.12.07`
+- 本分支当前版本：`26.12.09`
 - 许可证：GPL-3.0（见 [LICENSE](LICENSE)）。原项目版权归 vaxilu、qist 及各位贡献者所有。
 
 > 二进制名、`/etc/xray-ui` 数据目录、systemd 服务名与配置格式均与上游保持一致，
@@ -48,10 +48,10 @@ CFPick：**操作台**展示服务状态和面板地址，**设置**只配置面
 
 ```sh
 # 从 Release 下载对应架构的 ipk（OpenWrt 24.10 及更早）
-opkg install luci-app-xray-ui_26.12.07-1_x86_64.ipk
+opkg install luci-app-xray-ui_26.12.09-1_x86_64.ipk
 
 # OpenWrt 25.12+ 使用 apk（目前 CI 为 x86_64 构建）
-apk add --allow-untrusted luci-app-xray-ui-26.12.07-r1.apk
+apk add --allow-untrusted luci-app-xray-ui-26.12.09-r1.apk
 
 # 或者本地交叉编译打包（产物在 dist/）
 ./luci-app-xray-ui/build-ipk.sh x86_64
