@@ -15,14 +15,14 @@ LuCI 只做“入口 + 服务托管 + 核心参数”。这与 CFPick 的 LuCI �
 从本仓库 Release 下载与本机 opkg 架构一致的包，例如：
 
 ```sh
-opkg install luci-app-xray-ui_26.12.09-1_x86_64.ipk
+opkg install luci-app-xray-ui_26.12.11-1_x86_64.ipk
 ```
 
 > OpenWrt 24.10 及更早用 `.ipk`；25.12+ 使用 APK。CI 目前为 **x86_64** 额外构建
-> `luci-app-xray-ui-26.12.09-r1.apk`，可直接：
+> `luci-app-xray-ui-26.12.11-r1.apk`，可直接：
 >
 > ```sh
-> apk add --allow-untrusted luci-app-xray-ui-26.12.09-r1.apk
+> apk add --allow-untrusted luci-app-xray-ui-26.12.11-r1.apk
 > ```
 >
 > 其它架构暂时仍只有 ipk。
@@ -88,6 +88,16 @@ LuCI 保存后会重启服务，并把 UCI 值同步进面板数据库（`/etc/x
 **如果在面板里改了端口/监听/账号等核心参数，下次在 LuCI 点“保存并应用”会以 LuCI 为准。**
 入站、用户、流量限制等业务数据不受影响。
 
+### 备份与还原
+
+包内带有 `/lib/upgrade/keep.d/luci-app-xray-ui`，因此 OpenWrt 的
+**系统 → 备份/刷机 → 配置备份** 会自动列出并保存面板数据库目录 `/etc/xray-ui`
+（含 `xray-ui.db`：入站、用户、流量、订阅等全部业务数据）。
+`/etc/config/xray-ui`（UCI 配置）本身就是包的 conffile，也会一并保留。
+
+所以无论是 sysupgrade 保留配置，还是在 LuCI 里做“生成备份 / 还原备份”，
+刷机或重装后不需要重新配置面板业务数据。
+
 ### 在线更新
 
 设置页底部有“在线更新”区块，面板设置页的“更新”标签也使用同一套逻辑：
@@ -139,6 +149,7 @@ luci-app-xray-ui/
     ├── etc/config/xray-ui       # UCI 配置
     ├── etc/init.d/xray-ui       # procd 服务
     ├── etc/uci-defaults/90-xray-ui
+    ├── lib/upgrade/keep.d/luci-app-xray-ui   # sysupgrade 备份清单（/etc/xray-ui）
     └── usr/share/
         ├── luci/menu.d/luci-app-xray-ui.json
         └── rpcd/{acl.d/luci-app-xray-ui.json,ucode/xray-ui.uc}

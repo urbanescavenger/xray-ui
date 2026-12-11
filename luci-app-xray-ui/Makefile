@@ -19,7 +19,7 @@ LUCI_PKGARCH:=
 # build-ipk.sh reads ../config/version directly. The SDK build only copies this
 # directory, so the workflow passes the version in as XRAY_UI_VERSION; the
 # hardcoded fallback must still be kept in sync with config/version.
-PKG_VERSION:=$(if $(XRAY_UI_VERSION),$(XRAY_UI_VERSION),26.12.09)
+PKG_VERSION:=$(if $(XRAY_UI_VERSION),$(XRAY_UI_VERSION),26.12.11)
 PKG_RELEASE:=1
 PKG_LICENSE:=GPL-3.0
 PKG_MAINTAINER:=urbanescavenger <https://github.com/urbanescavenger/xray-ui>

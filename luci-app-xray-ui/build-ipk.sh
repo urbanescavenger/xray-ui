@@ -141,7 +141,7 @@ echo "== building xray-ui =="
 # files that busybox/ucode parse; never touch the binaries under usr/lib.
 # A while loop instead of find -exec keeps Git Bash from overflowing its
 # exec() environment on Windows.
-find "$PKGDIR/etc" "$PKGDIR/usr/share" "$PKGDIR/www" -type f | while IFS= read -r f; do
+find "$PKGDIR/etc" "$PKGDIR/lib" "$PKGDIR/usr/share" "$PKGDIR/www" -type f | while IFS= read -r f; do
 	sed -i 's/\r$//' "$f"
 done
 chmod 755 "$PKGDIR/etc/init.d/xray-ui" "$PKGDIR/etc/uci-defaults/90-xray-ui" \
