@@ -6,6 +6,11 @@ on:
       - "xiaoyuzhou-rss/**"
       - ".github/workflows/xiaoyuzhou-rss-docker.yml"
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Extra image tag (e.g. v1.0.0)"
+        required: false
+        type: string
 
 env:
   GHCR_REGISTRY: ghcr.io
@@ -35,6 +40,7 @@ jobs:
             type=ref,event=branch
             type=ref,event=tag
             type=sha,format=short
+            type=raw,value=${{ inputs.tag }},enable=${{ inputs.tag != '' }}
             type=raw,value=latest,enable=${{ github.ref_name == github.event.repository.default_branch || github.event_name == 'workflow_dispatch' }}
 
       - name: Docker metadata for Docker Hub
@@ -48,6 +54,7 @@ jobs:
             type=ref,event=branch
             type=ref,event=tag
             type=sha,format=short
+            type=raw,value=${{ inputs.tag }},enable=${{ inputs.tag != '' }}
             type=raw,value=latest,enable=${{ github.ref_name == github.event.repository.default_branch || github.event_name == 'workflow_dispatch' }}
 
       - name: Set up QEMU
