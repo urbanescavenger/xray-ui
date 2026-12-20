@@ -166,8 +166,16 @@ def local_sub_pids() -> list[str]:
 
 
 GPODDER_STATE_FILE = os.path.join(DATA_DIR, "gpodder.json")
+EPISODES_STATE_FILE = os.path.join(DATA_DIR, "episodes.json")
 _gpodder_lock = threading.RLock()
+_episodes_lock = threading.RLock()
 FEED_URL_RE = re.compile(r"^https?://[^/]+/feed/([0-9a-fA-F]{24})\.xml$")
+
+EPISODE_ACTION_TYPES = {"play", "download", "delete", "new"}
+EPISODE_FIELDS = ("podcast", "episode", "guid", "action", "timestamp",
+                  "started", "position", "total", "device")
+EPISODES_MAX_ACTIONS = 5000
+MAX_REQUEST_BODY = 8 * 1024 * 1024
 
 
 def _load_gpodder_unlocked() -> dict:
@@ -236,6 +244,89 @@ def gpodder_apply(add_urls: list, remove_urls: list) -> None:
                 opaque.discard(url)
         state["opaque"] = sorted(opaque)
         _save_gpodder_unlocked(state)
+
+
+def _load_episodes_unlocked() -> dict:
+    try:
+        with open(EPISODES_STATE_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, dict):
+            if not isinstance(data.get("actions"), dict):
+                data["actions"] = {}
+            data["timestamp"] = int(data.get("timestamp") or 0)
+            return data
+    except (FileNotFoundError, ValueError, OSError, TypeError):
+        pass
+    return {"actions": {}, "timestamp": 0}
+
+
+def _save_episodes_unlocked(state: dict) -> None:
+    os.makedirs(DATA_DIR, exist_ok=True)
+    tmp = EPISODES_STATE_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(state, f, ensure_ascii=False, indent=2)
+    try:
+        os.chmod(tmp, 0o600)
+    except OSError:
+        pass
+    os.replace(tmp, EPISODES_STATE_FILE)
+
+
+def gpodder_store_episode_actions(raw_actions: list) -> int:
+    """Merge episode actions posted by a client (playback position, download,
+    delete ...) and return the timestamp other devices should use as `since`.
+
+    One row per (action, podcast, episode); a newer client timestamp replaces
+    an older one, so a device that comes back after a long pause does not
+    overwrite newer progress with a stale replay.
+    """
+    now = int(time.time())
+    with _episodes_lock:
+        state = _load_episodes_unlocked()
+        store = state["actions"]
+        ts = max(now, int(state.get("timestamp") or 0) + 1)
+        for raw in raw_actions:
+            if not isinstance(raw, dict):
+                continue
+            podcast = str(raw.get("podcast") or "").strip()
+            episode = str(raw.get("episode") or "").strip()
+            action = str(raw.get("action") or "").strip()
+            if not podcast or not episode or action not in EPISODE_ACTION_TYPES:
+                continue
+            key = f"{action}\n{podcast}\n{episode}"
+            item = {k: raw[k] for k in EPISODE_FIELDS if k in raw}
+            item["podcast"] = podcast
+            item["episode"] = episode
+            item["action"] = action
+            old = store.get(key)
+            if isinstance(old, dict) and str(old.get("timestamp") or "") > str(
+                    item.get("timestamp") or ""):
+                continue  # stale client timestamp; keep the newer state
+            item["_ts"] = ts
+            store[key] = item
+            ts += 1
+        if len(store) > EPISODES_MAX_ACTIONS:
+            ordered = sorted(store.items(),
+                             key=lambda kv: int(kv[1].get("_ts") or 0))
+            store = dict(ordered[-EPISODES_MAX_ACTIONS:])
+        state["actions"] = store
+        state["timestamp"] = max(ts - 1, now)
+        _save_episodes_unlocked(state)
+        return int(state["timestamp"])
+
+
+def gpodder_episode_actions(since: int) -> tuple[list[dict], int]:
+    """Return stored actions changed after `since` plus the current timestamp."""
+    with _episodes_lock:
+        state = _load_episodes_unlocked()
+        actions = [
+            {k: v for k, v in item.items() if k != "_ts"}
+            for item in state["actions"].values()
+            if isinstance(item, dict) and int(item.get("_ts") or 0) > since
+        ]
+        timestamp = int(state.get("timestamp") or 0)
+    actions.sort(key=lambda a: str(a.get("timestamp") or ""))
+    return actions, timestamp
 
 STYLE = """
 :root { color-scheme: light dark; --bg:#f6f7f9; --card:#fff; --fg:#1b1f24;
@@ -687,18 +778,20 @@ class Handler(BaseHTTPRequestHandler):
     # ---------- gPodder sync (AntennaPod: Settings -> Synchronization) ----------
 
     def _read_body(self) -> bytes:
-        """Read the whole request body exactly once (HTTP keep-alive safety).
+        """Read the request body exactly once and drain the socket.
 
-        Any POST body left unread in the socket is parsed by the stdlib as the
-        next request line, producing 501s and breaking clients (AntennaPod
-        uploads large episode-action arrays that we currently ignore).
+        The body must always be consumed before responding: anything left in a
+        keep-alive connection is parsed by the stdlib as the next request line,
+        which used to make AntennaPod syncs fail with 501 Unsupported method.
+        Only the first MAX_REQUEST_BODY bytes are kept; the rest is discarded.
         """
         cached = getattr(self, "_raw_body", None)
         if cached is not None:
             return cached
         te = (self.headers.get("Transfer-Encoding") or "").lower()
         if "chunked" in te:
-            parts = []
+            parts: list[bytes] = []
+            kept = 0
             while True:
                 line = self.rfile.readline(65536).strip()
                 if not line:
@@ -712,20 +805,42 @@ class Handler(BaseHTTPRequestHandler):
                     while self.rfile.readline(65536) not in (b"\r\n", b"\n", b""):
                         pass
                     break
-                parts.append(self.rfile.read(size))
+                data = self.rfile.read(size)
                 self.rfile.read(2)  # trailing CRLF of the chunk
+                if kept < MAX_REQUEST_BODY:
+                    data = data[:MAX_REQUEST_BODY - kept]
+                    parts.append(data)
+                    kept += len(data)
             self._raw_body = b"".join(parts)
             return self._raw_body
-        length = int(self.headers.get("Content-Length") or 0)
-        self._raw_body = self.rfile.read(length) if length > 0 else b""
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = 0
+        if length <= 0:
+            self._raw_body = b""
+            return self._raw_body
+        keep = self.rfile.read(min(length, MAX_REQUEST_BODY))
+        remaining = length - len(keep)
+        while remaining > 0:
+            chunk = self.rfile.read(min(65536, remaining))
+            if not chunk:
+                break
+            remaining -= len(chunk)
+        self._raw_body = keep
         return self._raw_body
 
-    def _read_json(self) -> dict:
-        raw = self._read_body() or b"{}"
+    def _read_json_value(self):
+        raw = self._read_body()
+        if not raw:
+            return None
         try:
-            data = json.loads(raw or b"{}")
+            return json.loads(raw)
         except ValueError:
-            return {}
+            return None
+
+    def _read_json(self) -> dict:
+        data = self._read_json_value()
         return data if isinstance(data, dict) else {}
 
     def _basic_ok(self, user: str) -> bool:
@@ -868,9 +983,25 @@ class Handler(BaseHTTPRequestHandler):
             if user != GPODDER_USER:
                 return self._text(404, "unknown user")
             if method == "GET":
-                return self._send_json(200, {"actions": [], "timestamp": now})
+                try:
+                    since = int((qs.get("since") or ["0"])[0] or 0)
+                except ValueError:
+                    since = 0
+                actions, timestamp = gpodder_episode_actions(since)
+                return self._send_json(200, {
+                    "actions": actions, "timestamp": timestamp,
+                })
             if method == "POST":
-                return self._send_json(200, {"timestamp": now, "update_urls": []})
+                body = self._read_json_value()
+                if isinstance(body, list):
+                    posted = body
+                elif isinstance(body, dict):
+                    posted = [body]
+                else:
+                    posted = []
+                timestamp = gpodder_store_episode_actions(posted)
+                return self._send_json(
+                    200, {"timestamp": timestamp, "update_urls": []})
 
         return self._text(404, "not found")
 
