@@ -686,9 +686,42 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---------- gPodder sync (AntennaPod: Settings -> Synchronization) ----------
 
-    def _read_json(self) -> dict:
+    def _read_body(self) -> bytes:
+        """Read the whole request body exactly once (HTTP keep-alive safety).
+
+        Any POST body left unread in the socket is parsed by the stdlib as the
+        next request line, producing 501s and breaking clients (AntennaPod
+        uploads large episode-action arrays that we currently ignore).
+        """
+        cached = getattr(self, "_raw_body", None)
+        if cached is not None:
+            return cached
+        te = (self.headers.get("Transfer-Encoding") or "").lower()
+        if "chunked" in te:
+            parts = []
+            while True:
+                line = self.rfile.readline(65536).strip()
+                if not line:
+                    break
+                try:
+                    size = int(line.split(b";", 1)[0], 16)
+                except ValueError:
+                    break
+                if size <= 0:
+                    # Consume optional trailer headers up to the blank line.
+                    while self.rfile.readline(65536) not in (b"\r\n", b"\n", b""):
+                        pass
+                    break
+                parts.append(self.rfile.read(size))
+                self.rfile.read(2)  # trailing CRLF of the chunk
+            self._raw_body = b"".join(parts)
+            return self._raw_body
         length = int(self.headers.get("Content-Length") or 0)
-        raw = self.rfile.read(length) if length else b"{}"
+        self._raw_body = self.rfile.read(length) if length > 0 else b""
+        return self._raw_body
+
+    def _read_json(self) -> dict:
+        raw = self._read_body() or b"{}"
         try:
             data = json.loads(raw or b"{}")
         except ValueError:
@@ -1226,7 +1259,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802
         self._set_key_cookie = False
+        self._raw_body = None
         try:
+            self._read_body()  # always drain, even if the route ignores the body
             parsed = self._url()
             qs = self._query()
             if GPODDER_PATH and (parsed.path == GPODDER_PATH or
@@ -1260,8 +1295,7 @@ class Handler(BaseHTTPRequestHandler):
                 pass
 
     def _form(self) -> dict[str, str]:
-        length = int(self.headers.get("Content-Length") or 0)
-        raw = self.rfile.read(length) if length else b""
+        raw = self._read_body()
         try:
             data = urllib.parse.parse_qs(raw.decode("utf-8"), keep_blank_values=True)
         except UnicodeDecodeError:
