@@ -9,6 +9,11 @@ on:
         description: "sing-box version tag (e.g. v1.14.11)"
         required: true
         default: "v1.14.11"
+  # 允许在非默认分支上修改本文件时直接触发构建（workflow_dispatch 仅支持默认分支）
+  push:
+    paths:
+      - ".github/workflows/singbox.yml"
+      - "singbox/**"
 
 permissions:
   contents: write
@@ -36,7 +41,7 @@ jobs:
       - name: Build sing-box
         run: |
           set -e
-          SINGBOX_VERSION="${{ inputs.version }}"
+          SINGBOX_VERSION="${{ inputs.version || 'v1.14.11' }}"
           SINGBOX_VER="${SINGBOX_VERSION#v}"
           git clone --depth 1 --branch "${SINGBOX_VERSION}" https://github.com/SagerNet/sing-box.git sing-box-src
           cd sing-box-src
@@ -80,9 +85,9 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: singbox-${{ inputs.version }}
-          name: sing-box ${{ inputs.version }}
+          tag_name: singbox-${{ inputs.version || 'v1.14.11' }}
+          name: sing-box ${{ inputs.version || 'v1.14.11' }}
           body: |
-            sing-box ${{ inputs.version }} built with `with_v2ray_api` for xray-ui.
+            sing-box ${{ inputs.version || 'v1.14.11' }} built with `with_v2ray_api` for xray-ui.
           files: dist/sing-box-*-linux-*.tar.gz
           fail_on_unmatched_files: true
