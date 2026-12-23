@@ -25,3 +25,9 @@ jobs:
           export GOARCH=amd64
           go build -trimpath -o /tmp/xray-ui main.go
           /tmp/xray-ui -v
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: xray-ui-linux-amd64
+          path: /tmp/xray-ui
