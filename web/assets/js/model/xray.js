@@ -7,6 +7,7 @@ const Protocols = {
     DOKODEMO: 'dokodemo-door',
     SOCKS: 'socks',
     HTTP: 'http',
+    ANYTLS: 'anytls',
 };
 
 const VmessMethods = {
@@ -2239,11 +2240,13 @@ class Inbound extends XrayCommonClass {
         streamSettings = new StreamSettings(),
         tag = '',
         sniffing = new Sniffing(),
+        core = '',
     ) {
         super();
         this.port = port;
         this.listen = listen;
         this._protocol = protocol;
+        this.core = core || (protocol === Protocols.ANYTLS ? 'singbox' : 'xray');
         this.settings = ObjectUtil.isEmpty(settings) ? Inbound.Settings.getSettings(protocol) : settings;
         this.stream = streamSettings;
         this.tag = tag;
@@ -2256,6 +2259,7 @@ class Inbound extends XrayCommonClass {
 
     set protocol(protocol) {
         this._protocol = protocol;
+        this.core = protocol === Protocols.ANYTLS ? 'singbox' : 'xray';
         this.settings = Inbound.Settings.getSettings(protocol);
         if (protocol === Protocols.TROJAN) {
             if (this.network === "tcp" || this.network === "raw") {
@@ -2271,8 +2275,17 @@ class Inbound extends XrayCommonClass {
             this.stream.tls.minVersion = TLS_VERSION_OPTION.TLS12;
             this.stream.tls.maxVersion = TLS_VERSION_OPTION.TLS13;
         }
+        if (protocol === Protocols.ANYTLS) {
+            // anytls 由 sing-box 内核承载，必须有 TLS，无 xray 传输层选项
+            this.stream.network = 'tcp';
+            this.reality = false;
+            this.stream.security = 'tls';
+            this.stream.tls.alpn = ['h2', 'http/1.1'];
+            this.stream.tls.minVersion = TLS_VERSION_OPTION.TLS12;
+            this.stream.tls.maxVersion = TLS_VERSION_OPTION.TLS13;
+        }
         // 非 Hysteria 协议切换 TLS 默认: ALPN=http/1.1,h2
-        if (protocol !== Protocols.HYSTERIA && protocol !== Protocols.DOKODEMO) {
+        if (protocol !== Protocols.HYSTERIA && protocol !== Protocols.DOKODEMO && protocol !== Protocols.ANYTLS) {
             this.stream.tls.alpn = ['http/1.1', 'h2'];
             this.stream.tls.minVersion = TLS_VERSION_OPTION.TLS10;
             this.stream.tls.maxVersion = TLS_VERSION_OPTION.TLS12;
@@ -3413,6 +3426,31 @@ class Inbound extends XrayCommonClass {
         return url.toString();
     }
 
+    genAnyTLSLink(address = '', remark = '') {
+        if (this.protocol !== Protocols.ANYTLS) {
+            return '';
+        }
+        const users = this.settings && Array.isArray(this.settings.users) ? this.settings.users : [];
+        const password = users.length > 0 ? (users[0].password || '') : '';
+        if (!password) {
+            return '';
+        }
+        const params = new Map();
+        if (this.serverName) {
+            params.set('sni', this.serverName);
+        }
+        params.set('insecure', '0');
+        const link = `anytls://${encodeURIComponent(password)}@${address}:${this.port}`;
+        const url = new URL(link);
+        for (const [key, value] of params) {
+            url.searchParams.set(key, value);
+        }
+        if (remark) {
+            url.hash = encodeURIComponent(remark);
+        }
+        return url.toString();
+    }
+
     genLink(address = '', remark = '') {
         switch (this.protocol) {
             case Protocols.VMESS: return this.genVmessLink(address, remark);
@@ -3420,6 +3458,7 @@ class Inbound extends XrayCommonClass {
             case Protocols.SHADOWSOCKS: return this.genSSLink(address, remark);
             case Protocols.TROJAN: return this.genTrojanLink(address, remark);
             case Protocols.HYSTERIA: return this.genHysteriaLink(address, remark);
+            case Protocols.ANYTLS: return this.genAnyTLSLink(address, remark);
             default: return '';
         }
     }
@@ -3433,18 +3472,20 @@ class Inbound extends XrayCommonClass {
             StreamSettings.fromJson(json.streamSettings),
             json.tag,
             Sniffing.fromJson(json.sniffing),
+            json.core,
         )
     }
 
     toJson() {
         let streamSettings;
-        if (this.canEnableStream() || this.protocol === Protocols.TROJAN) {
+        if (this.canEnableStream() || this.protocol === Protocols.TROJAN || this.protocol === Protocols.ANYTLS) {
             streamSettings = this.stream.toJson();
         }
         return {
             port: this.port,
             listen: this.listen,
             protocol: this.protocol,
+            core: this.core,
             settings: this.settings instanceof XrayCommonClass ? this.settings.toJson() : this.settings,
             streamSettings: streamSettings,
             tag: this.tag,
@@ -3469,6 +3510,7 @@ Inbound.Settings = class extends XrayCommonClass {
             case Protocols.DOKODEMO: return new Inbound.DokodemoSettings(protocol);
             case Protocols.SOCKS: return new Inbound.SocksSettings(protocol);
             case Protocols.HTTP: return new Inbound.HttpSettings(protocol);
+            case Protocols.ANYTLS: return new Inbound.AnyTLSSettings(protocol);
             default: return null;
         }
     }
@@ -3483,6 +3525,7 @@ Inbound.Settings = class extends XrayCommonClass {
             case Protocols.DOKODEMO: return Inbound.DokodemoSettings.fromJson(json);
             case Protocols.SOCKS: return Inbound.SocksSettings.fromJson(json);
             case Protocols.HTTP: return Inbound.HttpSettings.fromJson(json);
+            case Protocols.ANYTLS: return Inbound.AnyTLSSettings.fromJson(json);
             default: return null;
         }
     }
@@ -4038,6 +4081,62 @@ Inbound.HysteriaSettings.Client = class extends XrayCommonClass {
             json.auth,
             ObjectUtil.isEmpty(json.level) ? 0 : json.level,
             json.email,
+        );
+    }
+};
+
+Inbound.AnyTLSSettings = class extends Inbound.Settings {
+    constructor(protocol = Protocols.ANYTLS, users = [new Inbound.AnyTLSSettings.User()]) {
+        super(protocol);
+        this.users = users;
+    }
+
+    static fromJson(json = {}) {
+        const users = Array.isArray(json.users) && json.users.length > 0
+            ? json.users.map(user => Inbound.AnyTLSSettings.User.fromJson(user))
+            : [new Inbound.AnyTLSSettings.User()];
+        return new Inbound.AnyTLSSettings(Protocols.ANYTLS, users);
+    }
+
+    addUser() {
+        this.users.push(new Inbound.AnyTLSSettings.User());
+    }
+
+    removeUser(index) {
+        if (this.users.length > 1) {
+            this.users.splice(index, 1);
+        }
+    }
+
+    toJson() {
+        return {
+            users: Inbound.AnyTLSSettings.toJsonArray(this.users),
+        };
+    }
+};
+
+Inbound.AnyTLSSettings.User = class extends XrayCommonClass {
+    constructor(name = RandomUtil.randomLowerAndNum(10), password = RandomUtil.randomUUID()) {
+        super();
+        this.name = name;
+        this.password = password;
+    }
+
+    refreshPassword() {
+        this.password = RandomUtil.randomUUID();
+    }
+
+    toJson() {
+        return {
+            name: this.name,
+            password: this.password,
+        };
+    }
+
+    static fromJson(json = {}) {
+        return new Inbound.AnyTLSSettings.User(
+            json.name,
+            json.password,
         );
     }
 };

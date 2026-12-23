@@ -2,7 +2,7 @@
 <!-- tls enable -->
 <a-form layout="inline" v-if="inbound.canSetTls()">
     <a-form-item label="tls">
-        <a-switch v-model="inbound.tls" :disabled="inbound.protocol === Protocols.HYSTERIA || inbound.stream.network === 'hysteria'">
+        <a-switch v-model="inbound.tls" :disabled="inbound.protocol === Protocols.HYSTERIA || inbound.protocol === Protocols.ANYTLS || inbound.stream.network === 'hysteria'">
         </a-switch>
     </a-form-item>
     <a-form-item v-if="inbound.canEnableReaLITy()">

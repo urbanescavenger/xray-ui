@@ -101,6 +101,7 @@ type Server struct {
 	xui    *controller.XUIController
 
 	xrayService     service.XrayService
+	singboxService  service.SingboxService
 	settingService  service.SettingService
 	inboundService  service.InboundService
 	telegramService service.TelegramService
@@ -323,13 +324,18 @@ func (s *Server) startTask() {
 	if err != nil {
 		logger.Warning("start xray failed:", err)
 	}
-	// 每 30 秒检查一次 xray 是否在运行
+	if err := s.singboxService.RestartSingbox(true); err != nil {
+		logger.Warning("start sing-box failed:", err)
+	}
+	// 每 30 秒检查一次 xray / sing-box 是否在运行
 	s.cron.AddJob("@every 30s", job.NewCheckXrayRunningJob())
+	s.cron.AddJob("@every 30s", job.NewCheckSingboxRunningJob())
 
 	go func() {
 		time.Sleep(time.Second * 5)
-		// 每 10 秒统计一次流量，首次启动延迟 5 秒，与重启 xray 的时间错开
+		// 每 10 秒统计一次流量，首次启动延迟 5 秒，与重启内核的时间错开
 		s.cron.AddJob("@every 10s", job.NewXrayTrafficJob())
+		s.cron.AddJob("@every 10s", job.NewSingboxTrafficJob())
 	}()
 
 	// 每 30 秒检查一次 inbound 流量超出和到期的情况
@@ -472,6 +478,7 @@ func (s *Server) Stop() error {
 		s.telegramService.StopRunAndClose()
 	}
 	s.xrayService.StopXray()
+	_ = s.singboxService.StopSingbox()
 	if s.cron != nil {
 		s.cron.Stop()
 	}

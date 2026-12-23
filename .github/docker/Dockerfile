@@ -8,7 +8,8 @@ ARG TARGETVARIANT
 
 RUN apk --no-cache --update add \
   wget \
-  unzip
+  unzip \
+  git
 
 COPY . .
 COPY .github/docker/files/DockerInit.sh  /app/DockerInit.sh

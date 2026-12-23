@@ -1,8 +1,10 @@
 package service
 
 import (
+	"archive/tar"
 	"archive/zip"
 	"bytes"
+	"compress/gzip"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -10,12 +12,14 @@ import (
 	"mime/multipart"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
 	"xray-ui/config"
 	"xray-ui/database"
 	"xray-ui/logger"
+	"xray-ui/singbox"
 	"xray-ui/util/common"
 	"xray-ui/util/sys"
 	"xray-ui/xray"
@@ -57,6 +61,11 @@ type Status struct {
 		ErrorMsg string       `json:"errorMsg"`
 		Version  string       `json:"version"`
 	} `json:"xray"`
+	Singbox struct {
+		State    ProcessState `json:"state"`
+		ErrorMsg string       `json:"errorMsg"`
+		Version  string       `json:"version"`
+	} `json:"singbox"`
 	Uptime   uint64    `json:"uptime"`
 	Loads    []float64 `json:"loads"`
 	TcpCount int       `json:"tcpCount"`
@@ -77,6 +86,7 @@ type Release struct {
 
 type ServerService struct {
 	xrayService    XrayService
+	singboxService SingboxService
 	inboundService InboundService
 }
 
@@ -175,6 +185,20 @@ func (s *ServerService) GetStatus(lastStatus *Status) *Status {
 	}
 	status.Xray.Version = s.xrayService.GetXrayVersion()
 
+	if s.singboxService.IsSingboxRunning() {
+		status.Singbox.State = Running
+		status.Singbox.ErrorMsg = ""
+	} else {
+		err := s.singboxService.GetSingboxErr()
+		if err != nil {
+			status.Singbox.State = Error
+		} else {
+			status.Singbox.State = Stop
+		}
+		status.Singbox.ErrorMsg = s.singboxService.GetSingboxResult()
+	}
+	status.Singbox.Version = s.singboxService.GetSingboxVersion()
+
 	return status
 }
 
@@ -227,6 +251,139 @@ func (s *ServerService) RestartXrayService() (string error) {
 	}()
 
 	return nil
+}
+
+func (s *ServerService) StopSingboxService() error {
+	if err := s.singboxService.StopSingbox(); err != nil {
+		logger.Error("stop sing-box failed:", err)
+		return err
+	}
+	return nil
+}
+
+func (s *ServerService) RestartSingboxService() error {
+	if err := s.singboxService.StopSingbox(); err != nil {
+		logger.Debug("stop sing-box before restart:", err)
+	}
+	defer func() {
+		if err := s.singboxService.RestartSingbox(true); err != nil {
+			logger.Error("start sing-box failed:", err)
+		}
+	}()
+	return nil
+}
+
+// sing-box 版本列表来自本仓库带 singbox-v* 标签的 Release（CI 带 with_v2ray_api 标签构建）。
+func (s *ServerService) GetSingboxVersions() ([]string, error) {
+	url := "https://api.github.com/repos/urbanescavenger/xray-ui/releases?per_page=50"
+	resp, err := common.HttpGetWithDNSFallback(url)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	buffer := bytes.NewBuffer(make([]byte, 8192))
+	buffer.Reset()
+	if _, err = buffer.ReadFrom(resp.Body); err != nil {
+		return nil, err
+	}
+
+	releases := make([]Release, 0)
+	if err = json.Unmarshal(buffer.Bytes(), &releases); err != nil {
+		return nil, err
+	}
+	versions := make([]string, 0)
+	for _, release := range releases {
+		if strings.HasPrefix(release.TagName, "singbox-") {
+			versions = append(versions, strings.TrimPrefix(release.TagName, "singbox-"))
+		}
+	}
+	return versions, nil
+}
+
+func singboxAssetArch() (string, error) {
+	switch runtime.GOARCH {
+	case "amd64":
+		return "amd64", nil
+	case "arm64":
+		return "arm64", nil
+	case "386":
+		return "386", nil
+	case "arm":
+		return "armv7", nil
+	case "s390x":
+		return "s390x", nil
+	default:
+		return "", fmt.Errorf("sing-box 不支持当前架构: %s", runtime.GOARCH)
+	}
+}
+
+func extractSingboxBinary(r io.Reader, dst string) error {
+	gz, err := gzip.NewReader(r)
+	if err != nil {
+		return err
+	}
+	defer gz.Close()
+
+	tr := tar.NewReader(gz)
+	for {
+		hdr, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return err
+		}
+		if hdr.Typeflag != tar.TypeReg {
+			continue
+		}
+		if filepath.Base(hdr.Name) != "sing-box" {
+			continue
+		}
+		_ = os.Remove(dst)
+		file, err := os.OpenFile(dst, os.O_CREATE|os.O_RDWR|os.O_TRUNC, 0755)
+		if err != nil {
+			return err
+		}
+		if _, copyErr := io.Copy(file, tr); copyErr != nil {
+			file.Close()
+			return copyErr
+		}
+		return file.Close()
+	}
+	return fmt.Errorf("压缩包中未找到 sing-box 二进制")
+}
+
+func (s *ServerService) UpdateSingbox(version string) error {
+	version = strings.TrimPrefix(strings.TrimSpace(version), "singbox-")
+	if version == "" {
+		return fmt.Errorf("sing-box 版本不能为空")
+	}
+	arch, err := singboxAssetArch()
+	if err != nil {
+		return err
+	}
+	ver := strings.TrimPrefix(version, "v")
+	url := fmt.Sprintf("https://github.com/urbanescavenger/xray-ui/releases/download/singbox-%s/sing-box-%s-linux-%s.tar.gz", version, ver, arch)
+	resp, err := common.HttpGetWithDNSFallback(url)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	if err := s.singboxService.StopSingbox(); err != nil {
+		logger.Debug("stop sing-box before update:", err)
+	}
+	defer func() {
+		if err := s.singboxService.RestartSingbox(true); err != nil {
+			logger.Error("start sing-box failed:", err)
+		}
+	}()
+
+	if err := os.MkdirAll(filepath.Dir(singbox.GetBinaryPath()), fs.ModePerm); err != nil {
+		return err
+	}
+	return extractSingboxBinary(resp.Body, singbox.GetBinaryPath())
 }
 
 func (s *ServerService) downloadXRay(version string) (string, error) {

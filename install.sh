@@ -186,8 +186,17 @@ install_xray-ui() {
     if [[ $(arch) == "armv5" || $(arch) == "armv6" || $(arch) == "armv7" ]]; then
         mv bin/xray-linux-$(arch) bin/xray-linux-arm
         chmod +x bin/xray-linux-arm
-    fi   
+        if [[ -f bin/sing-box-linux-$(arch) ]]; then
+            mv bin/sing-box-linux-$(arch) bin/sing-box-linux-arm
+            chmod +x bin/sing-box-linux-arm
+        fi
+    fi
     chmod +x xray-ui bin/xray-linux-$(arch)
+    if [[ -f bin/sing-box-linux-$(arch) ]]; then
+        chmod +x bin/sing-box-linux-$(arch)
+    elif [[ -f bin/sing-box-linux-arm ]]; then
+        chmod +x bin/sing-box-linux-arm
+    fi
     cp -f xray-ui.service /etc/systemd/system/
     wget --no-check-certificate -O /usr/bin/xray-ui https://raw.githubusercontent.com/urbanescavenger/xray-ui/main/xray-ui.sh
     chmod +x /usr/bin/xray-ui

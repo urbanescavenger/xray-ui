@@ -89,7 +89,14 @@
         <p>邮箱: <a-tag :color="inbound.settings.clients[0].email ? 'green' : 'orange'">[[ inbound.settings.clients[0].email ? inbound.settings.clients[0].email : "无" ]]</a-tag></p>
     </template>
 
-    <template v-if="dbInbound.isVMess || dbInbound.isVLess || dbInbound.isTrojan || dbInbound.isSS || dbInbound.isHysteria">
+    <template v-if="dbInbound.isAnyTLS">
+        <p>内核: <a-tag color="purple">sing-box</a-tag></p>
+        <p>用户名: <a-tag color="green">[[ inbound.settings.users[0].name ]]</a-tag></p>
+        <p>密码: <a-tag color="green">[[ inbound.settings.users[0].password ]]</a-tag></p>
+        <p>tls域名: <a-tag :color="inbound.serverName ? 'green' : 'orange'">[[ inbound.serverName ? inbound.serverName : "无" ]]</a-tag></p>
+    </template>
+
+    <template v-if="dbInbound.isVMess || dbInbound.isVLess || dbInbound.isTrojan || dbInbound.isSS || dbInbound.isHysteria || dbInbound.isAnyTLS">
         {{template "inboundInfoStream"}}
     </template>
 </div>

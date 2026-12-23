@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"xray-ui/database/model"
 	"xray-ui/logger"
 	"xray-ui/xray"
 
@@ -99,6 +100,9 @@ func (s *XrayService) GetXrayConfig() (*xray.Config, error) {
 	}
 	for _, inbound := range inbounds {
 		if !inbound.Enable {
+			continue
+		}
+		if inbound.ResolvedCore() != model.CoreXray {
 			continue
 		}
 		inboundConfig := inbound.GenXrayInboundConfig()

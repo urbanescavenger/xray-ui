@@ -6,6 +6,7 @@ import (
 	"net"
 	"strings"
 	"time"
+	"xray-ui/singbox"
 	"xray-ui/util/common"
 	"xray-ui/xray"
 )
@@ -37,7 +38,8 @@ type AllSetting struct {
 	TgBotToken         string `json:"tgBotToken" form:"tgBotToken"`
 	TgBotChatId        int    `json:"tgBotChatId" form:"tgBotChatId"`
 	TgRunTime          string `json:"tgRunTime" form:"tgRunTime"`
-	XrayTemplateConfig string `json:"xrayTemplateConfig" form:"xrayTemplateConfig"`
+	XrayTemplateConfig    string `json:"xrayTemplateConfig" form:"xrayTemplateConfig"`
+	SingboxTemplateConfig string `json:"singboxTemplateConfig" form:"singboxTemplateConfig"`
 
 	TimeLocation string `json:"timeLocation" form:"timeLocation"`
 }
@@ -72,6 +74,14 @@ func (s *AllSetting) CheckValid() error {
 	err := json.Unmarshal([]byte(s.XrayTemplateConfig), xrayConfig)
 	if err != nil {
 		return common.NewError("xray template config invalid:", err)
+	}
+
+	if s.SingboxTemplateConfig != "" {
+		singboxConfig := &singbox.Config{}
+		err = json.Unmarshal([]byte(s.SingboxTemplateConfig), singboxConfig)
+		if err != nil {
+			return common.NewError("singbox template config invalid:", err)
+		}
 	}
 
 	_, err = time.LoadLocation(s.TimeLocation)

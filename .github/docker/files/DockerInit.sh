@@ -43,4 +43,33 @@ rm -f "Xray-linux-${ARCH}.zip" geoip.dat geosite.dat
 mv xray "xray-linux-${FNAME}"
 wget https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat
 wget https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat
+BIN_DIR="$(pwd)"
+
+# Build sing-box with with_v2ray_api for panel traffic stats
+SINGBOX_VERSION="v1.14.11"
+SINGBOX_VER="${SINGBOX_VERSION#v}"
+cd /tmp
+rm -rf sing-box-src
+git clone --depth 1 --branch "${SINGBOX_VERSION}" https://github.com/SagerNet/sing-box.git sing-box-src
+cd sing-box-src
+export GOOS=linux
+unset GOARM
+case "$1" in
+    amd64) export GOARCH=amd64 ;;
+    arm64) export GOARCH=arm64 ;;
+    386) export GOARCH=386 ;;
+    s390x) export GOARCH=s390x ;;
+    arm)
+        export GOARCH=arm
+        case "$2" in
+            v6) export GOARM=6 ;;
+            *) export GOARM=7 ;;
+        esac
+        ;;
+    *) export GOARCH=amd64 ;;
+esac
+go build -trimpath \
+    -tags "with_quic,with_acme,with_clash_api,with_v2ray_api" \
+    -ldflags "-s -w -X github.com/sagernet/sing-box/constant.Version=${SINGBOX_VER}" \
+    -o "${BIN_DIR}/sing-box-linux-${FNAME}" ./cmd/sing-box
 cd ../../

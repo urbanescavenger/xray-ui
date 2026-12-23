@@ -53,7 +53,18 @@ func initVersion() error {
 	return nil
 }
 func initInbound() error {
-	return db.AutoMigrate(&model.Inbound{})
+	if err := db.AutoMigrate(&model.Inbound{}); err != nil {
+		return err
+	}
+	// 兼容老库：新增 core 列后把历史入站统一回填为 xray
+	if err := db.Model(&model.Inbound{}).
+		Where("core IS NULL OR core = ''").
+		Update("core", model.CoreXray).Error; err != nil {
+		return err
+	}
+	return db.Model(&model.Inbound{}).
+		Where("protocol = ? AND core <> ?", string(model.Anytls), model.CoreSingbox).
+		Update("core", model.CoreSingbox).Error
 }
 
 func initSetting() error {

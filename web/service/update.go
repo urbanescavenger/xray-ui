@@ -640,6 +640,12 @@ func installSystemd(pkg, tmpDir, latest string) error {
 			logger.Warning("replace xray core failed:", err)
 		}
 	}
+	if src := findFile(extractDir, "sing-box-linux-"+platform); src != "" {
+		dst := filepath.Join(dir, "bin", "sing-box-linux-"+runtime.GOARCH)
+		if err := replaceFile(src, dst, 0755); err != nil {
+			logger.Warning("replace sing-box core failed:", err)
+		}
+	}
 	for _, name := range []string{"geoip.dat", "geosite.dat"} {
 		if src := findFile(extractDir, name); src != "" {
 			dst := filepath.Join(dir, "bin", name)

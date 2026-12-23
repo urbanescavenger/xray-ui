@@ -27,6 +27,9 @@ type ServerController struct {
 	lastVersions        []string
 	lastGetVersionsTime time.Time
 
+	lastSingboxVersions          []string
+	lastGetSingboxVersionsTime   time.Time
+
 	lastGeoipStatus        *service.Status
 	lastGeoipGetStatusTime time.Time
 
@@ -61,6 +64,10 @@ func (a *ServerController) initRouter(g *gin.RouterGroup) {
 	g.POST("/stopXrayService", a.stopXrayService)
 	g.POST("/restartXrayService", a.restartXrayService)
 	g.POST("/installXray/:version", a.installXray)
+	g.POST("/getSingboxVersion", a.getSingboxVersion)
+	g.POST("/stopSingboxService", a.stopSingboxService)
+	g.POST("/restartSingboxService", a.restartSingboxService)
+	g.POST("/installSingbox/:version", a.installSingbox)
 	g.POST("/getGeoipVersion", a.getGeoipVersion)
 	g.POST("/installGeoip/:version", a.installGeoip)
 	// g.POST("/installGeosite/:version", a.installGeosite)
@@ -142,6 +149,43 @@ func (a *ServerController) installXray(c *gin.Context) {
 	version := c.Param("version")
 	err := a.serverService.UpdateXray(version)
 	jsonMsg(c, "安装 xray", err)
+}
+
+func (a *ServerController) getSingboxVersion(c *gin.Context) {
+	now := time.Now()
+	if now.Sub(a.lastGetSingboxVersionsTime) <= time.Minute {
+		jsonObj(c, a.lastSingboxVersions, nil)
+		return
+	}
+
+	versions, err := a.serverService.GetSingboxVersions()
+	if err != nil {
+		jsonMsg(c, "获取 sing-box 版本", err)
+		return
+	}
+	a.lastSingboxVersions = versions
+	a.lastGetSingboxVersionsTime = time.Now()
+
+	jsonObj(c, versions, nil)
+}
+
+func (a *ServerController) installSingbox(c *gin.Context) {
+	version := c.Param("version")
+	a.lastGetStatusTime = time.Now()
+	err := a.serverService.UpdateSingbox(version)
+	jsonMsg(c, "安装 sing-box", err)
+}
+
+func (a *ServerController) stopSingboxService(c *gin.Context) {
+	a.lastGetStatusTime = time.Now()
+	err := a.serverService.StopSingboxService()
+	jsonMsg(c, "Sing-box stopped", err)
+}
+
+func (a *ServerController) restartSingboxService(c *gin.Context) {
+	a.lastGetStatusTime = time.Now()
+	err := a.serverService.RestartSingboxService()
+	jsonMsg(c, "Sing-box restarted", err)
 }
 
 func (a *ServerController) getGeoipVersion(c *gin.Context) {

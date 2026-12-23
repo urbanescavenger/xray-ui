@@ -7,6 +7,7 @@ import (
 
 type CheckInboundJob struct {
 	xrayService    service.XrayService
+	singboxService service.SingboxService
 	inboundService service.InboundService
 }
 
@@ -21,5 +22,6 @@ func (j *CheckInboundJob) Run() {
 	} else if count > 0 {
 		logger.Debugf("disabled %v inbounds", count)
 		j.xrayService.SetToNeedRestart()
+		j.singboxService.SetToNeedRestart()
 	}
 }

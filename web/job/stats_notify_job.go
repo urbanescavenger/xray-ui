@@ -24,6 +24,7 @@ type StatsNotifyJob struct {
 	enable          bool
 	telegramService service.TelegramService
 	xrayService     service.XrayService
+	singboxService  service.SingboxService
 	inboundService  service.InboundService
 	settingService  service.SettingService
 }
@@ -34,7 +35,7 @@ func NewStatsNotifyJob() *StatsNotifyJob {
 
 //Here run is a interface method of Job interface
 func (j *StatsNotifyJob) Run() {
-	if !j.xrayService.IsXrayRunning() {
+	if !j.xrayService.IsXrayRunning() && !j.singboxService.IsSingboxRunning() {
 		return
 	}
 	var info string

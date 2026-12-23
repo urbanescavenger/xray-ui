@@ -5,6 +5,7 @@ import (
 	"time"
 	"xray-ui/database"
 	"xray-ui/database/model"
+	"xray-ui/singbox"
 	"xray-ui/util/common"
 	"xray-ui/xray"
 
@@ -34,6 +35,28 @@ func (s *InboundService) GetAllInbounds() ([]*model.Inbound, error) {
 	return inbounds, nil
 }
 
+// normalizeAndValidateInbound 统一归写入站所属内核并做协议级校验。
+func normalizeAndValidateInbound(inbound *model.Inbound) error {
+	if inbound.Protocol == "" {
+		return common.NewError("协议不能为空")
+	}
+	if inbound.Protocol == model.Anytls {
+		inbound.Core = model.CoreSingbox
+		if _, err := singbox.FromModelInbound(inbound); err != nil {
+			return err
+		}
+		return nil
+	}
+	if !model.IsXrayProtocol(inbound.Protocol) {
+		return common.NewError("不支持的协议:", inbound.Protocol)
+	}
+	inbound.Core = model.CoreXray
+	if _, err := getHysteriaPortHoppingInbound(string(inbound.Protocol), inbound.Port, []byte(inbound.StreamSettings)); err != nil {
+		return err
+	}
+	return nil
+}
+
 func (s *InboundService) checkPortExist(port int, ignoreId int) (bool, error) {
 	db := database.GetDB()
 	db = db.Model(model.Inbound{}).Where("port = ?", port)
@@ -56,7 +79,7 @@ func (s *InboundService) AddInbound(inbound *model.Inbound) error {
 	if exist {
 		return common.NewError("端口已存在:", inbound.Port)
 	}
-	if _, err = getHysteriaPortHoppingInbound(string(inbound.Protocol), inbound.Port, []byte(inbound.StreamSettings)); err != nil {
+	if err = normalizeAndValidateInbound(inbound); err != nil {
 		return err
 	}
 	db := database.GetDB()
@@ -72,7 +95,7 @@ func (s *InboundService) AddInbounds(inbounds []*model.Inbound) error {
 		if exist {
 			return common.NewError("端口已存在:", inbound.Port)
 		}
-		if _, err = getHysteriaPortHoppingInbound(string(inbound.Protocol), inbound.Port, []byte(inbound.StreamSettings)); err != nil {
+		if err = normalizeAndValidateInbound(inbound); err != nil {
 			return err
 		}
 	}
@@ -128,7 +151,7 @@ func (s *InboundService) UpdateInbound(inbound *model.Inbound) error {
 	if exist {
 		return common.NewError("端口已存在:", inbound.Port)
 	}
-	if _, err = getHysteriaPortHoppingInbound(string(inbound.Protocol), inbound.Port, []byte(inbound.StreamSettings)); err != nil {
+	if err = normalizeAndValidateInbound(inbound); err != nil {
 		return err
 	}
 
@@ -145,6 +168,7 @@ func (s *InboundService) UpdateInbound(inbound *model.Inbound) error {
 	oldInbound.Listen = inbound.Listen
 	oldInbound.Port = inbound.Port
 	oldInbound.Protocol = inbound.Protocol
+	oldInbound.Core = inbound.Core
 	oldInbound.Settings = inbound.Settings
 	oldInbound.StreamSettings = inbound.StreamSettings
 	oldInbound.Sniffing = inbound.Sniffing

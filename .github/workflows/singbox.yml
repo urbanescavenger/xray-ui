@@ -1,0 +1,88 @@
+name: Build sing-box core
+
+# 手动触发：编译带 with_v2ray_api 的 sing-box 内核，发布到本仓库的 singbox-<version> Release，
+# 面板首页的「Sing-box 版本切换」会列出这些 Release 供手动切换。
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "sing-box version tag (e.g. v1.14.11)"
+        required: true
+        default: "v1.14.11"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        platform:
+          - amd64
+          - arm64
+          - armv7
+          - armv6
+          - armv5
+          - 386
+          - s390x
+    runs-on: ubuntu-latest
+    steps:
+      - name: Setup Go
+        uses: actions/setup-go@v7.0.0
+        with:
+          go-version: "stable"
+
+      - name: Build sing-box
+        run: |
+          set -e
+          SINGBOX_VERSION="${{ inputs.version }}"
+          SINGBOX_VER="${SINGBOX_VERSION#v}"
+          git clone --depth 1 --branch "${SINGBOX_VERSION}" https://github.com/SagerNet/sing-box.git sing-box-src
+          cd sing-box-src
+          export CGO_ENABLED=0
+          export GOOS=linux
+          unset GOARM
+          case "${{ matrix.platform }}" in
+            amd64) export GOARCH=amd64 ;;
+            arm64) export GOARCH=arm64 ;;
+            armv7) export GOARCH=arm; export GOARM=7 ;;
+            armv6) export GOARCH=arm; export GOARM=6 ;;
+            armv5) export GOARCH=arm; export GOARM=5 ;;
+            386) export GOARCH=386 ;;
+            s390x) export GOARCH=s390x ;;
+          esac
+          go build -trimpath \
+            -tags "with_quic,with_acme,with_clash_api,with_v2ray_api" \
+            -ldflags "-s -w -X github.com/sagernet/sing-box/constant.Version=${SINGBOX_VER}" \
+            -o ../sing-box ./cmd/sing-box
+          cd ..
+          mkdir -p pkg
+          cp sing-box pkg/sing-box
+          tar -zcvf "sing-box-${SINGBOX_VER}-linux-${{ matrix.platform }}.tar.gz" -C pkg sing-box
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sing-box-linux-${{ matrix.platform }}
+          path: sing-box-*-linux-${{ matrix.platform }}.tar.gz
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: singbox-${{ inputs.version }}
+          name: sing-box ${{ inputs.version }}
+          body: |
+            sing-box ${{ inputs.version }} built with `with_v2ray_api` for xray-ui.
+          files: dist/sing-box-*-linux-*.tar.gz
+          fail_on_unmatched_files: true

@@ -1,0 +1,73 @@
+{{define "form/anytls"}}
+<!-- 协议提示 -->
+<a-alert type="info" show-icon style="margin-bottom: 12px"
+    message="AnyTLS 由 sing-box 内核承载（内核状态/版本切换在首页 Sing-box 卡片中管理），必须配置 TLS 证书。">
+</a-alert>
+
+<!-- 用户 -->
+<template v-for="(user, index) in inbound.settings.users">
+    <a-form layout="inline">
+        <a-form-item label="用户名">
+            <a-input v-model.trim="user.name" style="width: 200px"></a-input>
+        </a-form-item>
+        <a-form-item label="密码">
+            <a-input-group compact style="display: flex; width: 420px;">
+                <a-input v-model.trim="user.password" style="width: 75%"></a-input>
+                <a-button size="small" style="width: 25%" @click="user.refreshPassword()">
+                    更换
+                </a-button>
+            </a-input-group>
+        </a-form-item>
+        <a-form-item>
+            <a-space>
+                <a-button icon="plus" v-if="index === 0" type="primary" size="small"
+                    @click="inbound.settings.addUser()"></a-button>
+                <a-button icon="minus" v-if="inbound.settings.users.length > 1" type="primary" size="small"
+                    @click="inbound.settings.removeUser(index)"></a-button>
+            </a-space>
+        </a-form-item>
+    </a-form>
+</template>
+
+<!-- TLS -->
+<a-form layout="inline">
+    <a-form-item label="SNI">
+        <a-input v-model.trim="inbound.stream.tls.sni"></a-input>
+    </a-form-item>
+    <a-form-item label="ALPN">
+        <a-select v-model="inbound.stream.tls.alpn" mode="multiple" style="width: 200px"
+            :dropdown-class-name="siderDrawer.isDarkTheme ? 'ant-card-dark' : ''">
+            <a-select-option v-for="key in ALPN_OPTION" :value="key">[[ key ]]</a-select-option>
+        </a-select>
+    </a-form-item>
+</a-form>
+
+<a-divider style="margin: 3px 0;"></a-divider>
+
+<template v-for="(cert, index) in inbound.stream.tls.certs">
+    <a-form layout="inline">
+        <a-form-item label="证书">
+            <a-radio-group v-model="cert.useFile" button-style="solid">
+                <a-radio-button :value="true">文件路径</a-radio-button>
+                <a-radio-button :value="false">内容</a-radio-button>
+            </a-radio-group>
+        </a-form-item>
+    </a-form>
+    <a-form layout="inline" v-if="cert.useFile">
+        <a-form-item label="证书文件路径">
+            <a-input v-model.trim="cert.certFile" style="width: 420px"></a-input>
+        </a-form-item>
+        <a-form-item label="密钥文件路径">
+            <a-input v-model.trim="cert.keyFile" style="width: 420px"></a-input>
+        </a-form-item>
+    </a-form>
+    <a-form v-else layout="inline">
+        <a-form-item label="证书内容">
+            <a-input type="textarea" :rows="3" v-model="cert.cert" style="width: 420px"></a-input>
+        </a-form-item>
+        <a-form-item label="密钥内容">
+            <a-input type="textarea" :rows="3" v-model="cert.key" style="width: 420px"></a-input>
+        </a-form-item>
+    </a-form>
+</template>
+{{end}}

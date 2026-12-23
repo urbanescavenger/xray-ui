@@ -40,6 +40,7 @@ class DBInbound {
         this.listen = "";
         this.port = 0;
         this.protocol = "";
+        this.core = "";
         this.settings = "";
         this.streamSettings = "";
         this.tag = "";
@@ -85,6 +86,10 @@ class DBInbound {
 
     get isHysteria() {
         return this.protocol === Protocols.HYSTERIA;
+    }
+
+    get isAnyTLS() {
+        return this.protocol === Protocols.ANYTLS;
     }
 
     get address() {
@@ -133,6 +138,7 @@ class DBInbound {
             port: this.port,
             listen: this.listen,
             protocol: this.protocol,
+            core: this.core,
             settings: settings,
             streamSettings: streamSettings,
             tag: this.tag,
@@ -148,6 +154,7 @@ class DBInbound {
             case Protocols.TROJAN:
             case Protocols.SHADOWSOCKS:
             case Protocols.HYSTERIA:
+            case Protocols.ANYTLS:
                 return true;
             default:
                 return false;
@@ -174,6 +181,7 @@ class AllSetting {
         this.tgBotChatId = 0;
         this.tgRunTime = "";
         this.xrayTemplateConfig = "";
+        this.singboxTemplateConfig = "";
 
         this.timeLocation = "Asia/Shanghai";
 

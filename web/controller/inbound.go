@@ -14,6 +14,7 @@ import (
 type InboundController struct {
 	inboundService service.InboundService
 	xrayService    service.XrayService
+	singboxService service.SingboxService
 }
 
 func NewInboundController(g *gin.RouterGroup) *InboundController {
@@ -40,6 +41,12 @@ func (a *InboundController) startTask() {
 			err := a.xrayService.RestartXray(false)
 			if err != nil {
 				logger.Error("restart xray failed:", err)
+			}
+		}
+		if a.singboxService.IsNeedRestartAndSetFalse() {
+			err := a.singboxService.RestartSingbox(false)
+			if err != nil {
+				logger.Error("restart sing-box failed:", err)
 			}
 		}
 	})
@@ -70,6 +77,7 @@ func (a *InboundController) addInbound(c *gin.Context) {
 	jsonMsg(c, "添加", err)
 	if err == nil {
 		a.xrayService.SetToNeedRestart()
+		a.singboxService.SetToNeedRestart()
 	}
 }
 
@@ -83,6 +91,7 @@ func (a *InboundController) delInbound(c *gin.Context) {
 	jsonMsg(c, "删除", err)
 	if err == nil {
 		a.xrayService.SetToNeedRestart()
+		a.singboxService.SetToNeedRestart()
 	}
 }
 
@@ -104,5 +113,6 @@ func (a *InboundController) updateInbound(c *gin.Context) {
 	jsonMsg(c, "修改", err)
 	if err == nil {
 		a.xrayService.SetToNeedRestart()
+		a.singboxService.SetToNeedRestart()
 	}
 }
