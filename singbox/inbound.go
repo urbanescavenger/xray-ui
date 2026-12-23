@@ -179,10 +179,16 @@ func FromModelInbound(i *model.Inbound) (*InboundConfig, error) {
 		tag = fmt.Sprintf("inbound-%d", i.Port)
 	}
 
+	listen := strings.TrimSpace(i.Listen)
+	if listen == "" {
+		// 面板“监听 IP 留空=全网卡”的语义；sing-box 空 listen 默认只绑 127.0.0.1
+		listen = "0.0.0.0"
+	}
+
 	inbound := &InboundConfig{
 		Type:       "anytls",
 		Tag:        tag,
-		Listen:     strings.TrimSpace(i.Listen),
+		Listen:     listen,
 		ListenPort: i.Port,
 		Users:      usersJSON,
 		TLS:        tlsJSON,
