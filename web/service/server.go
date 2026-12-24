@@ -5,6 +5,8 @@ import (
 	"archive/zip"
 	"bytes"
 	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -354,6 +356,32 @@ func extractSingboxBinary(r io.Reader, dst string) error {
 	return fmt.Errorf("压缩包中未找到 sing-box 二进制")
 }
 
+const maxSingboxArchiveSize = 256 << 20
+
+func fetchSingboxChecksum(url string) (string, error) {
+	resp, err := common.HttpGetWithDNSFallback(url)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	if err != nil {
+		return "", err
+	}
+	fields := strings.Fields(string(data))
+	if len(fields) == 0 {
+		return "", fmt.Errorf("校验和文件为空")
+	}
+	sum := strings.ToLower(fields[0])
+	if len(sum) != 64 {
+		return "", fmt.Errorf("校验和格式无效")
+	}
+	if _, err = hex.DecodeString(sum); err != nil {
+		return "", fmt.Errorf("校验和格式无效: %v", err)
+	}
+	return sum, nil
+}
+
 func (s *ServerService) UpdateSingbox(version string) error {
 	version = strings.TrimPrefix(strings.TrimSpace(version), "singbox-")
 	if version == "" {
@@ -364,12 +392,73 @@ func (s *ServerService) UpdateSingbox(version string) error {
 		return err
 	}
 	ver := strings.TrimPrefix(version, "v")
-	url := fmt.Sprintf("https://github.com/urbanescavenger/xray-ui/releases/download/singbox-%s/sing-box-%s-linux-%s.tar.gz", version, ver, arch)
-	resp, err := common.HttpGetWithDNSFallback(url)
+	assetName := fmt.Sprintf("sing-box-%s-linux-%s.tar.gz", ver, arch)
+	baseURL := fmt.Sprintf("https://github.com/urbanescavenger/xray-ui/releases/download/singbox-%s/", version)
+
+	expectedSum, err := fetchSingboxChecksum(baseURL + assetName + ".sha256")
+	if err != nil {
+		return fmt.Errorf("获取 sing-box 校验和失败: %w", err)
+	}
+
+	resp, err := common.HttpGetWithDNSFallback(baseURL + assetName)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
+
+	// 先完整下载到临时文件并校验，校验通过前不动现有内核和二进制
+	archive, err := os.CreateTemp("", "sing-box-*.tar.gz")
+	if err != nil {
+		return err
+	}
+	archivePath := archive.Name()
+	defer os.Remove(archivePath)
+
+	hasher := sha256.New()
+	written, copyErr := io.Copy(io.MultiWriter(archive, hasher), io.LimitReader(resp.Body, maxSingboxArchiveSize+1))
+	closeErr := archive.Close()
+	if copyErr != nil {
+		return copyErr
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	if written > maxSingboxArchiveSize {
+		return fmt.Errorf("sing-box 压缩包超过大小上限（%d 字节）", maxSingboxArchiveSize)
+	}
+	actualSum := hex.EncodeToString(hasher.Sum(nil))
+	if !strings.EqualFold(actualSum, expectedSum) {
+		return fmt.Errorf("sing-box 校验和不匹配: 期望 %s，实际 %s", expectedSum, actualSum)
+	}
+
+	archiveFile, err := os.Open(archivePath)
+	if err != nil {
+		return err
+	}
+	defer archiveFile.Close()
+
+	binDir := filepath.Dir(singbox.GetBinaryPath())
+	if err = os.MkdirAll(binDir, 0700); err != nil {
+		return err
+	}
+	// 解压到同目录临时文件，自检通过后再原子替换，失败时保留旧二进制
+	tmpExe, err := os.CreateTemp(binDir, ".sing-box-new-*")
+	if err != nil {
+		return err
+	}
+	tmpExePath := tmpExe.Name()
+	tmpExe.Close()
+	_ = os.Remove(tmpExePath)
+	defer os.Remove(tmpExePath)
+	if err = extractSingboxBinary(archiveFile, tmpExePath); err != nil {
+		return err
+	}
+	if err = os.Chmod(tmpExePath, 0755); err != nil {
+		return err
+	}
+	if out, checkErr := exec.Command(tmpExePath, "version").CombinedOutput(); checkErr != nil {
+		return fmt.Errorf("sing-box 二进制自检失败: %v: %s", checkErr, strings.TrimSpace(string(out)))
+	}
 
 	if err := s.singboxService.StopSingbox(); err != nil {
 		logger.Debug("stop sing-box before update:", err)
@@ -380,10 +469,7 @@ func (s *ServerService) UpdateSingbox(version string) error {
 		}
 	}()
 
-	if err := os.MkdirAll(filepath.Dir(singbox.GetBinaryPath()), fs.ModePerm); err != nil {
-		return err
-	}
-	return extractSingboxBinary(resp.Body, singbox.GetBinaryPath())
+	return os.Rename(tmpExePath, singbox.GetBinaryPath())
 }
 
 func (s *ServerService) downloadXRay(version string) (string, error) {

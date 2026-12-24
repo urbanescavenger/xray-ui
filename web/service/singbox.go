@@ -158,7 +158,17 @@ func (s *SingboxService) RestartSingbox(isForce bool) error {
 			logger.Debug("not need to restart sing-box")
 			return nil
 		}
-		sb.Stop()
+	}
+
+	// 先让 sing-box 自己校验新配置，校验不通过就保留当前运行中的核心
+	if err = singbox.CheckConfig(config); err != nil {
+		return err
+	}
+
+	if sb != nil && sb.IsRunning() {
+		if stopErr := sb.Stop(); stopErr != nil {
+			logger.Debug("stop sing-box before restart failed:", stopErr)
+		}
 	}
 
 	sb = singbox.NewProcess(config)

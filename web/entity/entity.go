@@ -76,10 +76,8 @@ func (s *AllSetting) CheckValid() error {
 		return common.NewError("xray template config invalid:", err)
 	}
 
-	if s.SingboxTemplateConfig != "" {
-		singboxConfig := &singbox.Config{}
-		err = json.Unmarshal([]byte(s.SingboxTemplateConfig), singboxConfig)
-		if err != nil {
+	if strings.TrimSpace(s.SingboxTemplateConfig) != "" {
+		if err = singbox.ValidateTemplateConfig(s.SingboxTemplateConfig); err != nil {
 			return common.NewError("singbox template config invalid:", err)
 		}
 	}

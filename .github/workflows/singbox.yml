@@ -65,12 +65,13 @@ jobs:
           mkdir -p pkg
           cp sing-box pkg/sing-box
           tar -zcvf "sing-box-${SINGBOX_VER}-linux-${{ matrix.platform }}.tar.gz" -C pkg sing-box
+          sha256sum "sing-box-${SINGBOX_VER}-linux-${{ matrix.platform }}.tar.gz" > "sing-box-${SINGBOX_VER}-linux-${{ matrix.platform }}.tar.gz.sha256"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: sing-box-linux-${{ matrix.platform }}
-          path: sing-box-*-linux-${{ matrix.platform }}.tar.gz
+          path: sing-box-*-linux-${{ matrix.platform }}.tar.gz*
 
   release:
     needs: build
@@ -89,5 +90,5 @@ jobs:
           name: sing-box ${{ inputs.version || 'v1.14.11' }}
           body: |
             sing-box ${{ inputs.version || 'v1.14.11' }} built with `with_v2ray_api` for xray-ui.
-          files: dist/sing-box-*-linux-*.tar.gz
+          files: dist/sing-box-*-linux-*.tar.gz*
           fail_on_unmatched_files: true

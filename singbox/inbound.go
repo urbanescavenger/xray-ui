@@ -4,9 +4,18 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"xray-ui/database/model"
 	"xray-ui/util/json_util"
+)
+
+const (
+	minAnytlsPasswordLen    = 16
+	maxPaddingSchemeLines   = 64
+	maxPaddingSchemeBytes   = 4096
+	maxPaddingSchemeLineLen = 256
+	maxPaddingValue         = 65535
 )
 
 type InboundConfig struct {
@@ -87,6 +96,81 @@ func rawPEMText(raw json.RawMessage) string {
 	return ""
 }
 
+// validatePaddingScheme 校验 anytls paddingScheme 的结构与取值范围。
+// sing-box 的 padding_scheme 为字符串数组（Listable[string]），每行格式：
+//   stop=<1-255>
+//   <包序号 0-255>=<c|min-max>[,<c|min-max>...]
+// 填充长度在协议里是 uint16，因此单个范围不得超过 65535。
+func validatePaddingScheme(raw json.RawMessage) error {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" || trimmed == "null" {
+		return nil
+	}
+	var lines []string
+	if err := json.Unmarshal(raw, &lines); err != nil {
+		var single string
+		if err2 := json.Unmarshal(raw, &single); err2 != nil {
+			return fmt.Errorf("paddingScheme 必须是字符串或字符串数组")
+		}
+		lines = strings.Split(single, "\n")
+	}
+	if len(lines) > maxPaddingSchemeLines {
+		return fmt.Errorf("paddingScheme 行数过多（最多 %d 行）", maxPaddingSchemeLines)
+	}
+	hasStop := false
+	totalLen := 0
+	for _, rawLine := range lines {
+		line := strings.TrimSpace(rawLine)
+		if line == "" {
+			continue
+		}
+		totalLen += len(line)
+		if totalLen > maxPaddingSchemeBytes || len(line) > maxPaddingSchemeLineLen {
+			return fmt.Errorf("paddingScheme 内容过长")
+		}
+		key, value, ok := strings.Cut(line, "=")
+		if !ok {
+			return fmt.Errorf("paddingScheme 行格式无效: %s", line)
+		}
+		key = strings.TrimSpace(key)
+		value = strings.TrimSpace(value)
+		if key == "stop" {
+			n, err := strconv.Atoi(value)
+			if err != nil || n < 1 || n > 255 {
+				return fmt.Errorf("paddingScheme stop 无效: %s", line)
+			}
+			hasStop = true
+			continue
+		}
+		idx, err := strconv.Atoi(key)
+		if err != nil || idx < 0 || idx > 255 {
+			return fmt.Errorf("paddingScheme 包序号无效: %s", line)
+		}
+		if value == "" {
+			return fmt.Errorf("paddingScheme 缺少填充范围: %s", line)
+		}
+		for _, token := range strings.Split(value, ",") {
+			token = strings.TrimSpace(token)
+			if token == "c" {
+				continue
+			}
+			parts := strings.SplitN(token, "-", 2)
+			if len(parts) != 2 {
+				return fmt.Errorf("paddingScheme 填充范围无效: %s", line)
+			}
+			minVal, minErr := strconv.Atoi(strings.TrimSpace(parts[0]))
+			maxVal, maxErr := strconv.Atoi(strings.TrimSpace(parts[1]))
+			if minErr != nil || maxErr != nil || minVal < 1 || maxVal < minVal || maxVal > maxPaddingValue {
+				return fmt.Errorf("paddingScheme 填充范围无效: %s", line)
+			}
+		}
+	}
+	if !hasStop {
+		return fmt.Errorf("paddingScheme 缺少有效的 stop= 行")
+	}
+	return nil
+}
+
 // FromModelInbound converts a panel inbound into a sing-box anytls inbound.
 func FromModelInbound(i *model.Inbound) (*InboundConfig, error) {
 	if i.Protocol != model.Anytls {
@@ -106,6 +190,13 @@ func FromModelInbound(i *model.Inbound) (*InboundConfig, error) {
 		if password == "" {
 			continue
 		}
+		if len(password) < minAnytlsPasswordLen {
+			name := strings.TrimSpace(u.Name)
+			if name == "" {
+				name = "user"
+			}
+			return nil, fmt.Errorf("anytls 入站端口 %d 用户 %s 的密码过短，至少需要 %d 位字符", i.Port, name, minAnytlsPasswordLen)
+		}
 		name := strings.TrimSpace(u.Name)
 		if name == "" {
 			name = "user"
@@ -114,6 +205,11 @@ func FromModelInbound(i *model.Inbound) (*InboundConfig, error) {
 	}
 	if len(users) == 0 {
 		return nil, fmt.Errorf("anytls 入站端口 %d 至少需要一个非空密码的用户", i.Port)
+	}
+	if len(settings.PaddingScheme) > 0 && strings.TrimSpace(string(settings.PaddingScheme)) != "null" {
+		if err := validatePaddingScheme(settings.PaddingScheme); err != nil {
+			return nil, fmt.Errorf("anytls 入站端口 %d %w", i.Port, err)
+		}
 	}
 	usersJSON, err := json.Marshal(users)
 	if err != nil {
@@ -132,10 +228,14 @@ func FromModelInbound(i *model.Inbound) (*InboundConfig, error) {
 	if len(stream.TLSSettings.Certificates) == 0 {
 		return nil, fmt.Errorf("anytls 入站端口 %d 缺少证书配置", i.Port)
 	}
+	if len(stream.TLSSettings.Certificates) > 1 {
+		return nil, fmt.Errorf("anytls 入站端口 %d 目前只支持单证书配置，当前配置了 %d 个", i.Port, len(stream.TLSSettings.Certificates))
+	}
 	cert := stream.TLSSettings.Certificates[0]
 
 	tlsObj := map[string]interface{}{
-		"enabled": true,
+		"enabled":     true,
+		"min_version": "1.3",
 	}
 	if sni := strings.TrimSpace(stream.TLSSettings.ServerName); sni != "" {
 		tlsObj["server_name"] = sni

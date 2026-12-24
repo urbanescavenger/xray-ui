@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"net"
 	"os"
 	"os/exec"
@@ -65,6 +64,7 @@ type process struct {
 
 	config  *Config
 	lines   *queue.Queue
+	done    chan struct{}
 	exitErr error
 }
 
@@ -168,11 +168,15 @@ func (p *process) Start() (err error) {
 	}
 	configPath := GetConfigPath()
 	configDir := filepath.Dir(configPath)
-	if err = os.MkdirAll(configDir, fs.ModePerm); err != nil {
+	if err = os.MkdirAll(configDir, 0700); err != nil {
 		return common.NewErrorf("创建配置目录失败: %v", err)
 	}
-	if err = os.WriteFile(configPath, data, 0644); err != nil {
+	// 配置里含用户密码明文与内联 TLS 私钥，权限必须仅服务进程所有者可读
+	if err = os.WriteFile(configPath, data, 0600); err != nil {
 		return common.NewErrorf("写入配置文件失败: %v", err)
+	}
+	if err = os.Chmod(configPath, 0600); err != nil {
+		return common.NewErrorf("设置配置文件权限失败: %v", err)
 	}
 
 	cmd := exec.Command(GetBinaryPath(), "run", "-c", configPath)
@@ -210,7 +214,10 @@ func (p *process) Start() (err error) {
 	go capture(stdReader)
 	go capture(errReader)
 
+	done := make(chan struct{})
+	p.done = done
 	go func() {
+		defer close(done)
 		if runErr := cmd.Run(); runErr != nil {
 			p.exitErr = runErr
 		}
@@ -226,7 +233,55 @@ func (p *process) Stop() error {
 	if !p.IsRunning() {
 		return errors.New("sing-box is not running")
 	}
-	return p.cmd.Process.Signal(syscall.SIGTERM)
+	if err := p.cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		return err
+	}
+	// 等旧进程真正退出、释放端口后再返回，避免重启时新旧进程抢端口
+	if p.done != nil {
+		select {
+		case <-p.done:
+		case <-time.After(5 * time.Second):
+			_ = p.cmd.Process.Kill()
+			select {
+			case <-p.done:
+			case <-time.After(2 * time.Second):
+			}
+		}
+	}
+	return nil
+}
+
+// CheckConfig 使用 sing-box 自身的 check 子命令预检配置，避免配错时把正在运行的核心停掉。
+func CheckConfig(config *Config) error {
+	binaryPath := GetBinaryPath()
+	if _, err := os.Stat(binaryPath); err != nil {
+		return common.NewErrorf("sing-box 二进制不存在: %v", err)
+	}
+	data, err := json.MarshalIndent(config, "", "  ")
+	if err != nil {
+		return common.NewErrorf("生成 sing-box 配置失败: %v", err)
+	}
+	tmp, err := os.CreateTemp("", "sing-box-check-*.json")
+	if err != nil {
+		return common.NewErrorf("创建临时配置文件失败: %v", err)
+	}
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath)
+	if _, err = tmp.Write(data); err != nil {
+		tmp.Close()
+		return common.NewErrorf("写入临时配置文件失败: %v", err)
+	}
+	if err = tmp.Close(); err != nil {
+		return common.NewErrorf("写入临时配置文件失败: %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, binaryPath, "check", "-c", tmpPath).CombinedOutput()
+	if err != nil {
+		return common.NewErrorf("sing-box 配置校验未通过: %v: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
 }
 
 func (p *process) GetTraffic(reset bool) ([]*Traffic, error) {
