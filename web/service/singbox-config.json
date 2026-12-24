@@ -11,6 +11,16 @@
     }
   ],
   "route": {
+    "rules": [
+      {
+        "action": "sniff",
+        "timeout": "300ms"
+      },
+      {
+        "ip_is_private": true,
+        "action": "reject"
+      }
+    ],
     "final": "direct"
   },
   "experimental": {
