@@ -17,6 +17,12 @@
         "timeout": "300ms"
       },
       {
+        "ip_cidr": ["127.0.0.1/32"],
+        "port": [18088],
+        "action": "route",
+        "outbound": "direct"
+      },
+      {
         "ip_is_private": true,
         "action": "reject"
       }
