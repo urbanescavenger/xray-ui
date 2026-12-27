@@ -31,7 +31,7 @@
   },
   "experimental": {
     "v2ray_api": {
-      "listen": "127.0.0.1:10086",
+      "listen": "127.0.0.1:11000",
       "stats": {
         "enabled": true,
         "inbounds": []

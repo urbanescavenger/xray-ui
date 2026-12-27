@@ -40,10 +40,10 @@ func ValidateTemplateConfig(templateConfig string) error {
 		if exp.V2RayAPI != nil {
 			listen := strings.TrimSpace(exp.V2RayAPI.Listen)
 			if listen == "" {
-				return fmt.Errorf("sing-box 模板 v2ray_api.listen 不能为空，请填写回环地址（如 127.0.0.1:10086）")
+				return fmt.Errorf("sing-box 模板 v2ray_api.listen 不能为空，请填写回环地址（如 127.0.0.1:11000）")
 			}
 			if !isLoopbackListen(listen) {
-				return fmt.Errorf("sing-box 模板 v2ray_api.listen 必须监听回环地址（如 127.0.0.1:10086），当前为: %s", listen)
+				return fmt.Errorf("sing-box 模板 v2ray_api.listen 必须监听回环地址（如 127.0.0.1:11000），当前为: %s", listen)
 			}
 		}
 	}

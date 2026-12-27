@@ -3,7 +3,10 @@ package service
 import (
 	"encoding/json"
 	"errors"
+	"net"
 	"os"
+	"strconv"
+	"strings"
 	"sync"
 	"xray-ui/database/model"
 	"xray-ui/logger"
@@ -11,6 +14,14 @@ import (
 	"xray-ui/xray"
 
 	"go.uber.org/atomic"
+)
+
+// sing-box 统计 API（experimental.v2ray_api）的回环端口从 11000 起分配。
+// 面板旧默认 10086 会与 xray relay dokodemo 惯用的 10080-10099 撞号，
+// 因此生成配置时除避开模板端口外，还会避开所有入站已占用的端口。
+const (
+	singboxStatsPortBase = 11000
+	singboxStatsPortMax  = 11999
 )
 
 var sb *singbox.Process
@@ -73,6 +84,12 @@ func (s *SingboxService) GetSingboxConfig() (*singbox.Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	usedPorts := make(map[int]bool, len(inbounds))
+	for _, inbound := range inbounds {
+		if inbound.Port > 0 {
+			usedPorts[inbound.Port] = true
+		}
+	}
 	tags := make([]string, 0)
 	for _, inbound := range inbounds {
 		if !inbound.Enable || inbound.ResolvedCore() != model.CoreSingbox {
@@ -86,15 +103,15 @@ func (s *SingboxService) GetSingboxConfig() (*singbox.Config, error) {
 		tags = append(tags, inboundConfig.Tag)
 	}
 
-	if err = updateSingboxStatsInbounds(config, tags); err != nil {
+	if err = updateSingboxStatsInbounds(config, tags, usedPorts); err != nil {
 		return nil, err
 	}
 	return config, nil
 }
 
 // updateSingboxStatsInbounds 把启用的 sing-box 入站 tag 写入 experimental.v2ray_api.stats.inbounds，
-// 保留模板里其它 experimental 字段不被覆盖。
-func updateSingboxStatsInbounds(config *singbox.Config, tags []string) error {
+// 保留模板里其它 experimental 字段不被覆盖；统计端口的冲突规避见 resolveSingboxStatsListen。
+func updateSingboxStatsInbounds(config *singbox.Config, tags []string, usedPorts map[int]bool) error {
 	exp := map[string]interface{}{}
 	if text := string(config.Experimental); text != "" && text != "null" {
 		if err := json.Unmarshal(config.Experimental, &exp); err != nil {
@@ -103,9 +120,11 @@ func updateSingboxStatsInbounds(config *singbox.Config, tags []string) error {
 	}
 	apiRaw, ok := exp["v2ray_api"].(map[string]interface{})
 	if !ok {
-		apiRaw = map[string]interface{}{"listen": "127.0.0.1:10086"}
+		apiRaw = map[string]interface{}{}
 		exp["v2ray_api"] = apiRaw
 	}
+	listen, _ := apiRaw["listen"].(string)
+	apiRaw["listen"] = resolveSingboxStatsListen(listen, usedPorts)
 	statsRaw, ok := apiRaw["stats"].(map[string]interface{})
 	if !ok {
 		statsRaw = map[string]interface{}{}
@@ -120,6 +139,67 @@ func updateSingboxStatsInbounds(config *singbox.Config, tags []string) error {
 	}
 	config.Experimental = data
 	return nil
+}
+
+// resolveSingboxStatsListen 决定最终写入 experimental.v2ray_api.listen 的地址：
+// 模板端口没被占用且当前能绑定就沿用，否则从 11000 起挑第一个可用端口。
+// 统计 API 无鉴权，主机部分始终沿用模板里的回环地址（保存模板时已校验）。
+func resolveSingboxStatsListen(templateListen string, usedPorts map[int]bool) string {
+	host := "127.0.0.1"
+	templatePort := 0
+	if listen := strings.TrimSpace(templateListen); listen != "" {
+		if h, p, err := net.SplitHostPort(listen); err == nil {
+			// 老模板可能绕过保存校验写了非回环地址，统计 API 无鉴权，这里强制收回回环
+			if isLoopbackHost(h) {
+				host = h
+			}
+			if n, err := strconv.Atoi(p); err == nil {
+				templatePort = n
+			}
+		}
+	}
+	if templatePort > 0 && singboxStatsPortUsable(host, templatePort, usedPorts) {
+		return net.JoinHostPort(host, strconv.Itoa(templatePort))
+	}
+	for port := singboxStatsPortBase; port <= singboxStatsPortMax; port++ {
+		if !singboxStatsPortUsable(host, port, usedPorts) {
+			continue
+		}
+		if templatePort > 0 {
+			logger.Infof("sing-box 统计端口 %v 被占用，自动改用 %v", templatePort, port)
+		}
+		return net.JoinHostPort(host, strconv.Itoa(port))
+	}
+	if templatePort <= 0 {
+		templatePort = singboxStatsPortBase
+	}
+	return net.JoinHostPort(host, strconv.Itoa(templatePort))
+}
+
+// singboxStatsPortUsable 判断端口能否给统计 API 用：未被入站占用，且此刻能绑定。
+// 正在运行的 sing-box 自己占着的端口视为可用——重启时会先释放。
+func singboxStatsPortUsable(host string, port int, usedPorts map[int]bool) bool {
+	if usedPorts[port] {
+		return false
+	}
+	if sb != nil && sb.IsRunning() && sb.GetAPIPort() == port {
+		return true
+	}
+	listener, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+	if err != nil {
+		return false
+	}
+	_ = listener.Close()
+	return true
+}
+
+func isLoopbackHost(host string) bool {
+	host = strings.Trim(strings.TrimSpace(host), "[]")
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 func (s *SingboxService) GetSingboxTraffic() ([]*xray.Traffic, error) {
