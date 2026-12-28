@@ -26,7 +26,7 @@
     <a-form-item label="Mode">
         <a-select v-model="inbound.stream.xhttp.mode" style="width: 50%">
             <a-select-option v-for="key in MODE_OPTION" :value="key">[[ key ]]</a-select-option>
-            </a-se-chlect>
+            </a-select>
     </a-form-item>
     <a-form-item label="Max Buffered Upload">
         <a-input-number v-model="inbound.stream.xhttp.scMaxBufferedPosts" :min="0"></a-input-number>
@@ -165,8 +165,3 @@
     </a-form-item>
 </a-form>
 {{end}}
-
-
-<a-form-item label='keep-Alive Period'>
-    <a-input-number v-model.number="inbound.stream.xhttp.keepAlivePeriod"></a-input-number>
-</a-form-item>
