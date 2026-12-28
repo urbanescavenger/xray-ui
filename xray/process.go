@@ -16,7 +16,9 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"xray-ui/logger"
 	"xray-ui/util/common"
+	"xray-ui/util/json_util"
 
 	"github.com/Workiva/go-datastructures/queue"
 	statsservice "github.com/xtls/xray-core/app/stats/command"
@@ -153,6 +155,8 @@ func (p *process) Start() (err error) {
 		}
 	}()
 
+	ensureLogDirs(p.config.LogConfig)
+
 	data, err := json.MarshalIndent(p.config, "", "  ")
 	if err != nil {
 		return common.NewErrorf("生成 xray 配置文件失败: %v", err)
@@ -227,6 +231,37 @@ func (p *process) Start() (err error) {
 	p.refreshAPIPort()
 
 	return nil
+}
+
+// ensureLogDirs creates the parent directories of the configured log files.
+// The default template logs errors to /var/log/xray/error.log, which does not
+// exist on a fresh systemd install; without this Xray would fail to open the
+// file and refuse to start.
+func ensureLogDirs(logConfig json_util.RawMessage) {
+	if len(logConfig) == 0 {
+		return
+	}
+	var config struct {
+		Access string `json:"access"`
+		Error  string `json:"error"`
+	}
+	if err := json.Unmarshal(logConfig, &config); err != nil {
+		return
+	}
+	for _, path := range []string{config.Error, config.Access} {
+		path = strings.TrimSpace(path)
+		switch strings.ToLower(path) {
+		case "", "none", "stdout", "stderr":
+			continue
+		}
+		dir := filepath.Dir(path)
+		if dir == "" || dir == "." || dir == string(filepath.Separator) {
+			continue
+		}
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			logger.Warningf("create log directory %s failed: %v", dir, err)
+		}
+	}
 }
 
 func (p *process) Stop() error {

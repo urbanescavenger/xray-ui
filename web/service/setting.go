@@ -2,6 +2,7 @@ package service
 
 import (
 	_ "embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
@@ -209,6 +210,52 @@ func (s *SettingService) setInt(key string, value int) error {
 
 func (s *SettingService) GetXrayConfigTemplate() (string, error) {
 	return s.getString("xrayTemplateConfig")
+}
+
+// defaultErrorLogPath is where a server installation writes Xray errors by
+// default. Log rotation (web/job/log_rotate_job.go) turns it into one gzip file
+// per day and keeps 30 days.
+const defaultErrorLogPath = "/var/log/xray/error.log"
+
+// withDefaultErrorLog points the xray template's error log at a real file and
+// lowers the level to warning. Only an empty / "none" value is replaced, so a
+// custom template is never touched.
+func withDefaultErrorLog(template string) (string, error) {
+	var config map[string]interface{}
+	if err := json.Unmarshal([]byte(template), &config); err != nil {
+		return "", err
+	}
+	logSection, ok := config["log"].(map[string]interface{})
+	if !ok || logSection == nil {
+		logSection = map[string]interface{}{}
+		config["log"] = logSection
+	}
+	if path, _ := logSection["error"].(string); strings.TrimSpace(path) != "" && !strings.EqualFold(strings.TrimSpace(path), "none") {
+		return template, nil
+	}
+	logSection["error"] = defaultErrorLogPath
+	logSection["loglevel"] = "warning"
+	data, err := json.MarshalIndent(config, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	return string(data), nil
+}
+
+// Server (systemd) installations get a real error log file by default. The
+// embedded template keeps logging disabled because /var is a tmpfs on many
+// routers and docker installs use the container logs; those keep it as is.
+// Existing installations with a saved template are unaffected.
+func init() {
+	if DetectUpdateEnvironment() != "systemd" {
+		return
+	}
+	patched, err := withDefaultErrorLog(xrayTemplateConfig)
+	if err != nil {
+		logger.Warning("preset error log path failed:", err)
+		return
+	}
+	defaultValueMap["xrayTemplateConfig"] = patched
 }
 
 func (s *SettingService) GetSingboxConfigTemplate() (string, error) {
