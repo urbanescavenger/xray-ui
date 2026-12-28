@@ -1,6 +1,7 @@
 package model
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"xray-ui/util/json_util"
@@ -79,6 +80,67 @@ func (i *Inbound) IsSingbox() bool {
 	return i.ResolvedCore() == CoreSingbox
 }
 
+const (
+	// Xray disables TCP keepalive on accepted connections by default, so a peer
+	// that vanishes without FIN/RST (a CDN edge dropping its mapping is the
+	// usual case) stays ESTABLISHED and keeps its file descriptor until the
+	// core is restarted. These defaults start probing after 120s idle and give
+	// up after 9 probes 30s apart, reclaiming such connections in ~6.5 minutes.
+	defaultTCPKeepAliveIdle     = 120
+	defaultTCPKeepAliveInterval = 30
+)
+
+// tcpStreamNetworks lists transports that run over TCP. Keepalive has no
+// meaning for UDP based transports (mkcp, hysteria), so they are skipped.
+var tcpStreamNetworks = map[string]bool{
+	"tcp":         true,
+	"raw":         true,
+	"ws":          true,
+	"grpc":        true,
+	"httpupgrade": true,
+	"xhttp":       true,
+}
+
+// withDefaultTCPKeepAlive fills tcpKeepAliveIdle/tcpKeepAliveInterval into the
+// inbound sockopt when they are absent. Explicit values set by the user
+// (including 0, which disables the probes) are preserved. This is applied when
+// the core config is generated, so existing inbounds gain keepalive without
+// having to edit and re-save every one of them.
+func (i *Inbound) withDefaultTCPKeepAlive() string {
+	text := strings.TrimSpace(i.StreamSettings)
+	if text == "" || text == "null" {
+		return i.StreamSettings
+	}
+	var stream map[string]interface{}
+	if err := json.Unmarshal([]byte(text), &stream); err != nil {
+		return i.StreamSettings
+	}
+	network, _ := stream["network"].(string)
+	if network == "" {
+		// Xray treats a missing network as plain TCP.
+		network = "tcp"
+	}
+	if !tcpStreamNetworks[network] {
+		return i.StreamSettings
+	}
+	sockopt, _ := stream["sockopt"].(map[string]interface{})
+	if sockopt == nil {
+		sockopt = make(map[string]interface{})
+	}
+	if _, ok := sockopt["tcpKeepAliveIdle"]; !ok {
+		sockopt["tcpKeepAliveIdle"] = defaultTCPKeepAliveIdle
+	}
+	if _, ok := sockopt["tcpKeepAliveInterval"]; !ok {
+		sockopt["tcpKeepAliveInterval"] = defaultTCPKeepAliveInterval
+	}
+	stream["sockopt"] = sockopt
+	data, err := json.Marshal(stream)
+	if err != nil {
+		return i.StreamSettings
+	}
+	return string(data)
+}
+
 func (i *Inbound) GenXrayInboundConfig() *xray.InboundConfig {
 	listen := i.Listen
 	if listen != "" {
@@ -89,7 +151,7 @@ func (i *Inbound) GenXrayInboundConfig() *xray.InboundConfig {
 		Port:           i.Port,
 		Protocol:       string(i.Protocol),
 		Settings:       json_util.RawMessage(i.Settings),
-		StreamSettings: json_util.RawMessage(i.StreamSettings),
+		StreamSettings: json_util.RawMessage(i.withDefaultTCPKeepAlive()),
 		Tag:            i.Tag,
 		Sniffing:       json_util.RawMessage(i.Sniffing),
 	}

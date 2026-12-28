@@ -13,6 +13,7 @@ import (
 	"xray-ui/config"
 	"xray-ui/database"
 	"xray-ui/logger"
+	"xray-ui/util/common"
 	"xray-ui/v2ui"
 	"xray-ui/web"
 	"xray-ui/web/global"
@@ -34,6 +35,15 @@ func runWebServer() {
 		logger.InitLogger(logging.ERROR)
 	default:
 		log.Fatal("unknown log level:", config.GetLogLevel())
+	}
+
+	// Raise the descriptor limit before starting any core so that xray/sing-box
+	// inherit it. Best effort: a restricted container may only allow the soft
+	// limit to be raised, and that is still better than the default.
+	if soft, hard, err := common.RaiseNofile(); err != nil {
+		logger.Warningf("raise nofile limit failed: %v (soft=%d hard=%d)", err, soft, hard)
+	} else if soft > 0 {
+		logger.Infof("nofile limit: soft=%d hard=%d", soft, hard)
 	}
 
 	err := database.InitDB(config.GetDBPath())

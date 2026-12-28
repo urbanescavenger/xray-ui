@@ -2,6 +2,7 @@
 <a-form layout="inline">
     <a-form-item label="set sockopt">
         <a-switch v-model="inbound.stream.sockoptSwitch"></a-switch>
+        <span style="margin-left: 8px; color: #999;">关闭时 TCP 入站仍默认注入 tcpKeepAliveIdle=120 / tcpKeepAliveInterval=30，用于回收半死连接；显式填 0 可关闭</span>
     </a-form-item>
     <a-form layout="inline" v-if="inbound.stream.sockoptSwitch">
         <transition name="list" appear>

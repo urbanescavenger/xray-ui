@@ -9,6 +9,9 @@ WorkingDirectory=/usr/local/xray-ui/
 ExecStart=/usr/local/xray-ui/xray-ui
 Restart=on-failure
 RestartSec=5s
+# The panel and the cores it spawns share this limit; 4096 (the default on some
+# systems) is far too small once half-open CDN connections pile up.
+LimitNOFILE=1048576
 
 [Install]
 WantedBy=multi-user.target

@@ -214,6 +214,9 @@ start_service() {
 	# a symlink to /usr/bin/xray (Xray otherwise uses the real executable dir).
 	procd_set_param env XRAY_LOCATION_ASSET="$BINDIR"
 	procd_set_param respawn 3600 5 5
+	# The panel and the cores it spawns share this limit; without it OpenWrt
+	# leaves them at the default 4096, which half-open CDN connections exhaust.
+	procd_set_param limits nofile="65535 65535"
 	procd_set_param term_timeout 10
 	procd_set_param stdout 1
 	procd_set_param stderr 1
