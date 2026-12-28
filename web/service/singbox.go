@@ -60,10 +60,13 @@ func (s *SingboxService) GetSingboxResult() string {
 }
 
 func (s *SingboxService) GetSingboxVersion() string {
-	if sb == nil {
-		return "Unknown"
+	if sb != nil {
+		return sb.GetVersion()
 	}
-	return sb.GetVersion()
+	if version := singbox.GetBinaryVersion(); version != "" {
+		return version
+	}
+	return "Unknown"
 }
 
 func (s *SingboxService) GetSingboxConfig() (*singbox.Config, error) {

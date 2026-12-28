@@ -15,7 +15,9 @@
 #   DIST=/path          output directory (default: <repo>/dist)
 #   NO_CORE=1           do not bundle the Xray core (use system /usr/bin/xray)
 #   NO_GEO=1            do not bundle geoip.dat/geosite.dat
+#   NO_SINGBOX=1        do not bundle sing-box (needed by anytls inbounds)
 #   XRAY_VERSION=...    pin an Xray-core release tag (default: latest)
+#   SINGBOX_VERSION=... pin the bundled sing-box build (default: v1.14.11)
 
 set -eu
 
@@ -167,6 +169,35 @@ if [ "${NO_CORE:-0}" != "1" ]; then
 	chmod 755 "$PKGDIR/usr/lib/xray-ui/bin/xray-linux-$GOARCH"
 else
 	echo "== NO_CORE=1: package will use the system /usr/bin/xray =="
+fi
+
+# anytls inbounds run on sing-box. Server tarballs get it from release.yml;
+# OpenWrt packages need it staged here or the panel shows an unknown version.
+if [ "${NO_SINGBOX:-0}" != "1" ]; then
+	SINGBOX_VERSION=${SINGBOX_VERSION:-v1.14.11}
+	case "$GOARCH${GOARM:+-$GOARM}" in
+		amd64) SB_ASSET=amd64 ;;
+		arm64) SB_ASSET=arm64 ;;
+		386) SB_ASSET=386 ;;
+		s390x) SB_ASSET=s390x ;;
+		arm-5) SB_ASSET=armv5 ;;
+		arm-6) SB_ASSET=armv6 ;;
+		arm-7) SB_ASSET=armv7 ;;
+		*) SB_ASSET= ;;
+	esac
+	if [ -n "$SB_ASSET" ]; then
+		SB_VER=${SINGBOX_VERSION#v}
+		echo "== downloading sing-box $SB_VER ($SB_ASSET) =="
+		fetch "https://github.com/urbanescavenger/xray-ui/releases/download/singbox-${SINGBOX_VERSION}/sing-box-${SB_VER}-linux-${SB_ASSET}.tar.gz" "$WORK/sing-box.tar.gz"
+		mkdir -p "$WORK/singbox"
+		tar xzf "$WORK/sing-box.tar.gz" -C "$WORK/singbox"
+		mv "$WORK/singbox/sing-box" "$PKGDIR/usr/lib/xray-ui/bin/sing-box-linux-$GOARCH"
+		chmod 755 "$PKGDIR/usr/lib/xray-ui/bin/sing-box-linux-$GOARCH"
+	else
+		echo "== sing-box: no prebuilt asset for $ARCH, skipping =="
+	fi
+else
+	echo "== NO_SINGBOX=1: package will not include sing-box =="
 fi
 
 # The panel's default routing template references geoip:cn / geosite:cn, so the

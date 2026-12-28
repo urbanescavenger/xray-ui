@@ -42,6 +42,20 @@ func GetConfigPath() string {
 	return "bin/sing-box-config.json"
 }
 
+// GetBinaryVersion reports the installed binary version even when no sing-box
+// inbound is configured (and therefore no process object exists). The status
+// page uses it so an installed binary is not reported as Unknown.
+func GetBinaryVersion() string {
+	out, err := exec.Command(GetBinaryPath(), "version").Output()
+	if err != nil {
+		return ""
+	}
+	if match := versionRegex.FindSubmatch(out); len(match) >= 2 {
+		return string(match[1])
+	}
+	return ""
+}
+
 func stopProcess(p *Process) {
 	p.Stop()
 }
