@@ -1,14 +1,19 @@
 name: Build sing-box core
 
-# 手动触发：编译带 with_v2ray_api 的 sing-box 内核，发布到本仓库的 singbox-<version> Release，
-# 面板首页的「Sing-box 版本切换」会列出这些 Release 供手动切换。
+# 手动触发：编译指定版本的 sing-box 内核（留空则取 SagerNet 上游最新正式版）。
+# 定时触发：每 6 小时检查一次上游发版，最新版尚未构建过才自动编译。
+# 构建产物发布到本仓库的 singbox-<version> Release，面板首页的「Sing-box 版本切换」
+# 会列出这些 Release 供手动切换。
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: "sing-box version tag (e.g. v1.14.11)"
-        required: true
-        default: "v1.14.11"
+        description: "sing-box version tag (e.g. v1.14.11); leave empty for latest upstream release"
+        required: false
+        default: ""
+  # 定时任务只在默认分支上生效；合入 main 后开始跟随上游自动发版。
+  schedule:
+    - cron: "23 */6 * * *"
   # 允许在非默认分支上修改本文件时直接触发构建（workflow_dispatch 仅支持默认分支）
   push:
     paths:
@@ -18,8 +23,45 @@ on:
 permissions:
   contents: write
 
+# 定时与手动触发串行执行，避免同一版本被并发构建
+concurrency:
+  group: singbox-build
+  cancel-in-progress: false
+
 jobs:
+  # 解析目标版本：手动指定优先；否则取上游 latest，并检查本仓库是否已有对应 Release。
+  resolve:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+      should_build: ${{ steps.resolve.outputs.should_build }}
+    steps:
+      - name: Resolve version
+        id: resolve
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REQUESTED: ${{ inputs.version }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ -n "${REQUESTED}" ]; then
+            version="${REQUESTED}"
+            should_build=true
+          else
+            version="$(gh api repos/SagerNet/sing-box/releases/latest --jq .tag_name)"
+            if gh api "repos/${REPO}/releases/tags/singbox-${version}" >/dev/null 2>&1; then
+              echo "sing-box ${version} already released, skip build"
+              should_build=false
+            else
+              should_build=true
+            fi
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "should_build=${should_build}" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: resolve
+    if: needs.resolve.outputs.should_build == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -39,9 +81,10 @@ jobs:
           go-version: "stable"
 
       - name: Build sing-box
+        env:
+          SINGBOX_VERSION: ${{ needs.resolve.outputs.version }}
         run: |
           set -e
-          SINGBOX_VERSION="${{ inputs.version || 'v1.14.11' }}"
           SINGBOX_VER="${SINGBOX_VERSION#v}"
           git clone --depth 1 --branch "${SINGBOX_VERSION}" https://github.com/SagerNet/sing-box.git sing-box-src
           cd sing-box-src
@@ -74,7 +117,10 @@ jobs:
           path: sing-box-*-linux-${{ matrix.platform }}.tar.gz*
 
   release:
-    needs: build
+    needs:
+      - resolve
+      - build
+    if: needs.resolve.outputs.should_build == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Download artifacts
@@ -86,9 +132,10 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: singbox-${{ inputs.version || 'v1.14.11' }}
-          name: sing-box ${{ inputs.version || 'v1.14.11' }}
+          tag_name: singbox-${{ needs.resolve.outputs.version }}
+          name: sing-box ${{ needs.resolve.outputs.version }}
           body: |
-            sing-box ${{ inputs.version || 'v1.14.11' }} built with `with_v2ray_api` for xray-ui.
+            sing-box ${{ needs.resolve.outputs.version }} built with `with_v2ray_api` for xray-ui.
+            Auto-built from SagerNet/sing-box ${{ needs.resolve.outputs.version }}.
           files: dist/sing-box-*-linux-*.tar.gz*
           fail_on_unmatched_files: true
