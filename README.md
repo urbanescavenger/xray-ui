@@ -151,7 +151,7 @@ firewall-cmd --list-all
 ----------------------------------------------------------------------------------------------------------------------------------------------
 更新日志：
 
-2027.1.1 出站模板兼容性检查：Xray-core v26.12.22 起移除了 vmess/vless 出站的 `settings.vnext`（上游 2026-11-27 #7505），模板里若还留着这种写法，内核启动即退出（日志为 `The feature VMess outbound "settings.vnext" has been removed and migrated to flat "settings"`）。面板现在在**保存模板**和**启动内核**时提前报错，指出是哪个出站并给出扁平写法示例。扁平写法从 v25.9.x 起就支持，更老的内核仍用旧写法、不受此检查影响。[客户端配置模块参考](./media/xray.json) 已同步为扁平写法，示例里过时的 `mux`（enabled/concurrency，上游已改为 `settings.multiplex` 的 `maxInnerConns` 系列字段）一并去掉
+2027.1.1 出站写法兼容性检查：Xray-core 在 v26.12.22 起移除了 vmess/vless 出站的嵌套 `settings.vnext`（上游 2026-11-27 #7505），而扁平写法也不是所有内核都认——实测 vless 要 ≥ v25.9.11、vmess 要 ≥ v25.10.15，两种写法都认的重叠区只有 v25.10.15 ~ v26.11.9。面板现在在**保存模板**和**启动内核**时按内核版本两头检查：旧内核配扁平、新内核配 vnext 都会提前报错，指出是哪个出站并给出扁平写法示例。仓库内的示例 [客户端配置模块参考](./media/xray.json) 统一为扁平写法，其中过时的 `mux`（enabled/concurrency，上游已改为 `settings.multiplex` 的 `maxInnerConns` 系列）和错位的 `sockopt`（应位于 `streamSettings.sockopt`）一并修正
 
 2023.8.8 更新到最新的依赖，添加fragment 用于控制发出的 TCP 分片，在某些情况下可以欺骗审查系统，比如绕过 SNI 黑名单。[客户端配置模块参考](./media/xray.json) [官方配置文档](https://xtls.github.io/config/outbounds/freedom.html#outboundconfigurationobject)
   

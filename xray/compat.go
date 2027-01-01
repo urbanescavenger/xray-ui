@@ -10,23 +10,33 @@ import (
 	"xray-ui/util/json_util"
 )
 
-// Xray-core 在 2026-11-27 的 #7505（Config: Remove legacy nested format in every
-// proxy outbound）里移除了 vmess/vless 出站的嵌套容器 settings.vnext，只接受扁平
-// 写法（address / port / id ... 直接写在 settings 里）。这个改动最早出现在
-// v26.12.22 这个发行版里（v26.11.9 发布于移除之前），模板里如果还留着 vnext，
-// 内核启动后立刻退出，日志只有一行：
+// vless / vmess 出站的写法在 2025~2026 之间换过一次血，下面这张表是拿官方二进制
+// 实测出来的（每个格子都用 `xray run -test` 跑完整配置构建，不是看文档猜的）：
+//
+//	版本         vless 扁平   vless vnext   vmess 扁平   vmess vnext
+//	v25.9.5        不支持        支持          不支持        支持
+//	v25.9.11       支持          支持          不支持        支持
+//	v25.10.15      支持          支持          支持          支持
+//	v26.11.9       支持          支持          支持          支持
+//	v26.12.22      支持        已移除         支持        已移除
+//
+// 即：扁平写法（address / port / id 直接写在 settings 里）vless 从 v25.9.11 起、
+// vmess 从 v25.10.15 起才认识；嵌套的 settings.vnext 从 v26.12.22 起被上游移除
+// （2026-11-27 #7505）。两边都认的重叠区只有 v25.10.15 ~ v26.11.9。
+//
+// 面板自己只生成入站，outbounds 整段是模板原样透传的，所以这里只负责在两头顶上
+// 报错：新内核配旧写法、老内核配新写法，都会让内核拒绝启动或建出空出站：
 //
 //	The feature VMess outbound "settings.vnext" has been removed and migrated to
 //	flat "settings" ("address", "port", ... directly in "settings").
-//
-// 面板自己只生成入站：outbounds 整段是模板原样透传的，所以这种写法只可能来自手抄或
-// 复制的模板（media/xray.json 这个示例此前一直是旧写法）。提前检查能把「内核起不
-// 来」变成一条说清怎么改的报错。
-//
-// 阈值只用来决定「要不要报错」：vnext 在更老的内核上仍然合法，扁平写法则从
-// v25.10.15（2025-09-11 #5124）起就支持，两种写法的支持区间只在 25.10.15 ~ 26.11.9
-// 之间重叠。
-var legacyVNextRemovedIn = [3]int{26, 12, 22}
+//	infra/conf: 0 VMess receiver configured
+var (
+	legacyVNextRemovedIn = [3]int{26, 12, 22}
+	flatSettingsSince    = map[string][3]int{
+		"vless": {25, 9, 11},
+		"vmess": {25, 10, 15},
+	}
+)
 
 var binaryVersionRegex = regexp.MustCompile(`^\s*Xray\s+v?([0-9][0-9.]*)`)
 
@@ -66,77 +76,84 @@ func parseVersion(text string) ([3]int, bool) {
 	return version, true
 }
 
-// supportsLegacyVNext 判断该版本的内核是否还接受已被移除的 vnext 容器。
-// 版本未知（二进制缺失、输出无法解析）时按「支持」处理，避免误伤旧内核或挡住恢复路径。
-func supportsLegacyVNext(coreVersion string) bool {
-	version, ok := parseVersion(coreVersion)
-	if !ok {
-		return true
-	}
-	for i := 0; i < len(legacyVNextRemovedIn); i++ {
-		if version[i] != legacyVNextRemovedIn[i] {
-			return version[i] < legacyVNextRemovedIn[i]
+func compareVersion(a, b [3]int) int {
+	for i := 0; i < len(a); i++ {
+		if a[i] != b[i] {
+			if a[i] < b[i] {
+				return -1
+			}
+			return 1
 		}
 	}
-	return false
+	return 0
 }
 
-// legacyVNextOutbounds 列出仍然带 settings.vnext 的 vmess/vless 出站，
-// 以 "tag(protocol)" 的形式返回，便于直接写进报错信息。
-func legacyVNextOutbounds(outbounds json_util.RawMessage) []string {
+func formatVersion(v [3]int) string {
+	return fmt.Sprintf("v%d.%d.%d", v[0], v[1], v[2])
+}
+
+// CheckOutboundCompatibility 检查每个 vmess/vless 出站的写法和当前内核是否匹配，
+// 不匹配时返回一条说清怎么改的错误。coreVersion 传空串表示现场探测已安装的内核。
+//
+// 内核版本取不到时一律放行：宁可不报，也不能把本来能跑的配置挡在门外。
+func CheckOutboundCompatibility(outbounds json_util.RawMessage, coreVersion string) error {
 	if len(outbounds) == 0 {
 		return nil
 	}
 	var list []struct {
-		Tag      string          `json:"tag"`
-		Protocol string          `json:"protocol"`
-		Settings json.RawMessage `json:"settings"`
+		Tag      string                     `json:"tag"`
+		Protocol string                     `json:"protocol"`
+		Settings map[string]json.RawMessage `json:"settings"`
 	}
 	if err := json.Unmarshal(outbounds, &list); err != nil {
+		// outbounds 本身不是合法数组，交给内核和原有校验去报，这里不添乱
 		return nil
 	}
-	var found []string
+	if strings.TrimSpace(coreVersion) == "" {
+		coreVersion = GetBinaryVersion()
+	}
+	version, known := parseVersion(coreVersion)
+	if !known {
+		return nil
+	}
+
+	var legacy, flatTooOld []string
 	for i, outbound := range list {
 		protocol := strings.ToLower(strings.TrimSpace(outbound.Protocol))
-		if protocol != "vmess" && protocol != "vless" {
-			continue
-		}
-		if len(outbound.Settings) == 0 || string(outbound.Settings) == "null" {
-			continue
-		}
-		var settings struct {
-			VNext json.RawMessage `json:"vnext"`
-		}
-		if err := json.Unmarshal(outbound.Settings, &settings); err != nil {
-			continue
-		}
-		if len(settings.VNext) == 0 || string(settings.VNext) == "null" {
+		flatSince, ok := flatSettingsSince[protocol]
+		if !ok {
 			continue
 		}
 		tag := strings.TrimSpace(outbound.Tag)
 		if tag == "" {
 			tag = fmt.Sprintf("outbounds[%d]", i)
 		}
-		found = append(found, fmt.Sprintf("%s(%s)", tag, protocol))
+		if _, hasVNext := outbound.Settings["vnext"]; hasVNext {
+			if compareVersion(version, legacyVNextRemovedIn) >= 0 {
+				legacy = append(legacy, fmt.Sprintf("%s(%s)", tag, protocol))
+			}
+			continue
+		}
+		if _, hasAddress := outbound.Settings["address"]; hasAddress {
+			if compareVersion(version, flatSince) < 0 {
+				flatTooOld = append(flatTooOld, fmt.Sprintf("%s(%s 需 ≥ %s)", tag, protocol, formatVersion(flatSince)))
+			}
+		}
 	}
-	return found
-}
 
-// CheckOutboundCompatibility 在 outbounds 仍使用已被内核移除的 vnext 写法时返回一条
-// 可操作的错误。coreVersion 传空串表示现场探测已安装的内核版本。
-func CheckOutboundCompatibility(outbounds json_util.RawMessage, coreVersion string) error {
-	found := legacyVNextOutbounds(outbounds)
-	if len(found) == 0 {
-		return nil
+	switch {
+	case len(legacy) > 0:
+		return fmt.Errorf("出站 %s 仍在用嵌套的 settings.vnext 写法，Xray-core %s 起已将它移除，"+
+			"内核会直接拒绝启动。请改成扁平写法：把 vnext[0] 的 address、port 和 users[0] 的 id"+
+			"（vless 还要 encryption、flow）直接写进该出站的 settings，例如 "+
+			`"settings": {"address": "example.com", "port": 443, "id": "<uuid>", "encryption": "none"}`+
+			"；示例见 media/xray.json",
+			strings.Join(legacy, ", "), formatVersion(legacyVNextRemovedIn))
+	case len(flatTooOld) > 0:
+		return fmt.Errorf("出站 %s 用的是扁平写法，但当前内核 %s 太老：扁平出站 vless 从 v25.9.11 起、"+
+			"vmess 从 v25.10.15 起才支持，老内核会忽略这些字段并建出空出站"+
+			`（报 "0 VMess receiver configured" 之类）。请升级内核，或把该出站改回 settings.vnext 写法`,
+			strings.Join(flatTooOld, ", "), coreVersion)
 	}
-	if strings.TrimSpace(coreVersion) == "" {
-		coreVersion = GetBinaryVersion()
-	}
-	if supportsLegacyVNext(coreVersion) {
-		return nil
-	}
-	return fmt.Errorf("出站 %s 仍在使用 Xray-core %s 已移除的 settings.vnext 写法，内核会直接拒绝启动。"+
-		"请把 vnext[0] 里的 address、port 和 users[0] 里的 id（vless 还带 encryption、flow）直接写进该出站的 settings，"+
-		`例如 "settings": {"address": "example.com", "port": 443, "id": "<uuid>", "encryption": "none"}；`+
-		"示例见 media/xray.json", strings.Join(found, ", "), coreVersion)
+	return nil
 }
