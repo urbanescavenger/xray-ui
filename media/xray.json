@@ -49,14 +49,10 @@
           "publicKey": "o90V5sTqwkda1c2nGYJ10EYttO-1pvR_1nlLDrvnWzI",
           "shortId": "b76e3dee045e4f4d",
           "spiderX": "/"
+        },
+        "sockopt": {
+          "dialerProxy": "fragment"
         }
-      },
-      "mux": {
-        "enabled": true,
-        "concurrency": 8
-      },
-      "sockopt": {
-        "dialerProxy": "fragment"
       }
     },
     {

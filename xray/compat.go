@@ -10,17 +10,22 @@ import (
 	"xray-ui/util/json_util"
 )
 
-// Xray-core v26.12.31 起移除了 vmess/vless 出站的嵌套容器 settings.vnext，只接受
-// 扁平写法（address / port / id ... 直接写在 settings 里）。模板里如果还留着 vnext，
+// Xray-core 在 2026-11-27 的 #7505（Config: Remove legacy nested format in every
+// proxy outbound）里移除了 vmess/vless 出站的嵌套容器 settings.vnext，只接受扁平
+// 写法（address / port / id ... 直接写在 settings 里）。这个改动最早出现在
+// v26.12.22 这个发行版里（v26.11.9 发布于移除之前），模板里如果还留着 vnext，
 // 内核启动后立刻退出，日志只有一行：
 //
 //	The feature VMess outbound "settings.vnext" has been removed and migrated to
 //	flat "settings" ("address", "port", ... directly in "settings").
 //
 // 面板自己只生成入站：outbounds 整段是模板原样透传的，所以这种写法只可能来自手抄或
-// 复制的模板（media/xray.json 在 26.12.31 之前就是旧写法）。提前检查能把「内核起不
+// 复制的模板（media/xray.json 这个示例此前一直是旧写法）。提前检查能把「内核起不
 // 来」变成一条说清怎么改的报错。
-var legacyVNextRemovedIn = [3]int{26, 12, 31}
+//
+// 阈值只用来决定「要不要报错」：vnext 在更老的内核上仍然合法，扁平写法则从
+// v25.9.x（2025-09-11 #5124）起就支持，两种写法的支持区间只在 25.9~26.12.22 之间重叠。
+var legacyVNextRemovedIn = [3]int{26, 12, 22}
 
 var binaryVersionRegex = regexp.MustCompile(`^\s*Xray\s+v?([0-9][0-9.]*)`)
 
