@@ -30,21 +30,11 @@
       "tag": "proxy",
       "protocol": "vless",
       "settings": {
-        "vnext": [
-          {
-            "address": "xtls.github.io",
-            "port": 443,
-            "users": [
-              {
-                "id": "963e2fe3-2b3c-4fb8-a008-99facaae99c2",
-                "alterId": 0,
-                "email": "t@t.tt",
-                "security": "auto",
-                "encryption": "none"
-              }
-            ]
-          }
-        ]
+        "address": "xtls.github.io",
+        "port": 443,
+        "id": "963e2fe3-2b3c-4fb8-a008-99facaae99c2",
+        "email": "t@t.tt",
+        "encryption": "none"
       },
       "streamSettings": {
         "network": "h2",

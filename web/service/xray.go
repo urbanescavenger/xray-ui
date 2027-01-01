@@ -127,6 +127,12 @@ func (s *XrayService) RestartXray(isForce bool) error {
 	if err != nil {
 		return err
 	}
+	// 模板里还留着 settings.vnext 时内核必然起不来，先把原因和改法打出来。
+	// 检查放在停旧进程之前，配置不兼容时正在跑的内核不受影响。
+	if err = xray.CheckOutboundCompatibility(xrayConfig.OutboundConfigs, ""); err != nil {
+		logger.Error("xray 模板配置与当前内核不兼容：", err)
+		return err
+	}
 	if err = s.ensureHysteriaPortHoppingRules(xrayConfig); err != nil {
 		return err
 	}

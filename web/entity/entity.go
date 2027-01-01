@@ -76,6 +76,11 @@ func (s *AllSetting) CheckValid() error {
 		return common.NewError("xray template config invalid:", err)
 	}
 
+	// 出站是否还写着已被新内核移除的 vnext，保存时就要说清楚，不要等到内核起不来。
+	if err = xray.CheckOutboundCompatibility(xrayConfig.OutboundConfigs, ""); err != nil {
+		return err
+	}
+
 	if strings.TrimSpace(s.SingboxTemplateConfig) != "" {
 		if err = singbox.ValidateTemplateConfig(s.SingboxTemplateConfig); err != nil {
 			return common.NewError("singbox template config invalid:", err)
